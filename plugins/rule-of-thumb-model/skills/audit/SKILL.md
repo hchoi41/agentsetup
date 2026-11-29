@@ -49,6 +49,13 @@ command too. Then `<SKILL_DIR>/references/fast-standard-rules.md` for the publis
    itself, a check whose operands are wrapped in IFERROR or IFNA (`W-CHECK-GUARD`) and a check that rounds
    (`W-CHECK-ROUND`), X- one-product features. `A-UNREADABLE`: a file the audit cannot read
    (encrypted, `.xls`); `A-RULE-FAILED`: one rule family could not run.
+   - `X-SHEETS-NAME` checks every workbook- and sheet-scoped defined name for `sheets` and `both`, even when
+     unused. `_xlnm.Print_Area`, `_xlnm.Print_Titles` and `_xlnm._FilterDatabase` get info regardless of case.
+     Other names get info only for a literal number, double-quoted string,
+     TRUE or FALSE whose value contains no `#REF!`. Every other definition is an error. Replace its uses with an
+     explicit address such as `raw_sales!$A$2:$F$73` and delete the name. Google Sheets cannot trace precedents
+     and dependents through named ranges. Table names are allowed. An `excel` model may keep named ranges.
+     `F-NAME` warns when a formula uses a defined name in any product.
    - `C-MISSING` (error) also names a check result cell of the manifest that holds no formula (for example a
      typed 0): such a cell shows a pass whatever the model holds. Fix: `rotm.py build --force`.
    - With a manifest, on the saved values: `C-RECOMPUTE` (error) when a check's saved result is not the one its

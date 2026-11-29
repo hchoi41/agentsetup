@@ -104,6 +104,7 @@ foreach ($doc in @('PROJECT_GOVERNANCE.md','CLAUDE.md','orchestration_protocol.m
 }
 Add-File 'AGENT_TARGETS.json' '00.ABOUT/AGENT_TARGETS.json' $true
 Add-File 'START-HERE.md' '00.ABOUT/AGENT_CLI_ONBOARDING.md'
+Add-File 'docs/tikitaka_role_charter.md' 'docs/tikitaka_role_charter.md'
 Add-File 'template/10.OPERATION/OPERATIONS_DASHBOARD.md' '10.OPERATION/OPERATIONS_DASHBOARD.md' $true
 foreach ($tree in @('skills','scripts','orchestrate','tests')) {
   $root=Join-Path $SourceRoot $tree

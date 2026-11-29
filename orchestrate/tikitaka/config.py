@@ -5,21 +5,25 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-MANDATORY = ("orchestrator", "builder", "accuracy_reviewer", "cold_reviewer", "judge", "qa_qc", "auditor")
-OPTIONAL = ("researcher", "accuracy_reviewer_2", "cold_reviewer_2")
-STAGES = ("before_plan", "build", "review", "verdict", "after_loop", "final")
-DEFAULT_STAGE = {
-    "researcher": "before_plan", "builder": "build",
-    "accuracy_reviewer": "review", "cold_reviewer": "review",
-    "accuracy_reviewer_2": "review", "cold_reviewer_2": "review",
-    "judge": "verdict", "qa_qc": "after_loop", "auditor": "final",
-    "orchestrator": None,
-}
+from . import presets
+from .role_names import (DEFAULT_STAGE, MANDATORY, OPTIONAL, PAIR, PRIMARY, STAGES, is_builtin,
+                         is_repeated_reviewer, primary_reviewers)
+from .seats import can_check_sources, resolve_read_dirs
+
 CLIS = ("claude", "codex", "copilot", "fake", "internal")
+MAX_ITERATIONS_PER_MILESTONE = 12
 
 
 class ConfigError(ValueError):
     pass
+
+
+class PresetConfigError(ConfigError):
+    """A rejected preset needs a conductor decision before launch."""
+
+    def __init__(self, message: str, job_name: str):
+        super().__init__(message)
+        self.job_name = job_name
 
 
 @dataclass
@@ -53,25 +57,66 @@ class Job:
     user_channel: bool = True
     raw: dict = field(default_factory=dict)
     path: Path | None = None
+    preset: str | None = None
+    preset_report: dict | None = None
+    artifact: Path | None = None
+    structured_output: bool = True
+
+    @property
+    def intent(self) -> str:
+        return self.raw.get("intent", self.brief)
+
+    @property
+    def can_check_sources(self) -> bool:
+        return can_check_sources(self.roles)
 
 
 def load_job(path: str | Path, *, config_source: str = "agent") -> Job:
-    """Load and validate a job config.
-
-    ``config_source`` is ``"user"`` only when the user passed the config themselves (CLI flag
-    ``--config-from-user``). The job-config ``double_check`` block is honoured only then (charter §3.6).
-    """
+    """Load a job. A job-config double_check is honoured only for config_source='user'."""
     path = Path(path)
     raw = json.loads(path.read_text(encoding="utf-8"))
     return validate_job(raw, path=path, config_source=config_source)
 
 
+def _resolve_role_paths(entry: dict, base: Path) -> dict:
+    entry = dict(entry)
+    if "read_dirs" in entry:
+        entry["read_dirs"] = resolve_read_dirs(entry["read_dirs"], base)
+    if isinstance(entry.get("replacement"), dict):
+        entry["replacement"] = _resolve_role_paths(entry["replacement"], base)
+    return entry
+
+
+def no_reviewer_reason(roles: dict) -> str:
+    reason = "blocked: no reviewer assigned"
+    if all(name in roles for name in PAIR):
+        reason += (" (no accuracy_reviewer or cold_reviewer line; accuracy_reviewer_2 and "
+                   "cold_reviewer_2 are the double-check pair and run only alongside them)")
+    return reason
+
+
 def validate_job(raw: dict, *, path: Path | None = None, config_source: str = "agent") -> Job:
     base = path.parent if path else Path.cwd()
-    roles_raw = raw.get("roles") or {}
-    missing = [r for r in MANDATORY if r not in roles_raw]
-    if missing:
-        raise ConfigError(f"missing mandatory role(s): {missing}")
+    job_name = raw.get("name") or (path.stem if path else "job")
+    structured_output = raw.get("structured_output", True)
+    if not isinstance(structured_output, bool):
+        raise ConfigError("'structured_output' must be a boolean")
+    report = None
+    if "preset" in raw:
+        try:
+            roles_raw, report = presets.resolve_preset(raw["preset"], raw)
+        except presets.PresetError as e:
+            raise PresetConfigError(str(e), job_name) from e
+        roles_raw.setdefault("orchestrator", {"seat": "engine", "cli": "internal"})
+        roles_raw.setdefault("auditor", {"seat": "engine-audit", "cli": "internal"})
+    else:
+        roles_raw = raw.get("roles") or {}
+        missing = [r for r in MANDATORY if r not in roles_raw]
+        if missing:
+            if set(missing) == set(PRIMARY) and not primary_reviewers(roles_raw):
+                raise ConfigError(no_reviewer_reason(roles_raw))
+            raise ConfigError(f"missing mandatory role(s): {missing}")
+
     roles: dict[str, Role] = {}
     seats: dict[str, str] = {}
     for name, r in roles_raw.items():
@@ -79,16 +124,13 @@ def validate_job(raw: dict, *, path: Path | None = None, config_source: str = "a
             raise ConfigError(f"role {name}: 'seat' and 'cli' are required")
         if r["cli"] not in CLIS:
             raise ConfigError(f"role {name}: unknown cli {r['cli']!r}")
-        stage = r.get("stage", DEFAULT_STAGE.get(name))
-        if name not in DEFAULT_STAGE and stage not in STAGES:
+        stage = "review" if is_repeated_reviewer(name) else r.get("stage", DEFAULT_STAGE.get(name))
+        if not is_builtin(name) and stage not in STAGES:
             raise ConfigError(f"role {name}: new roles need a 'stage' from {STAGES}")
         known = {"seat", "cli", "model", "effort", "stage", "receives", "hands_off_to"}
+        extra = _resolve_role_paths({k: v for k, v in r.items() if k not in known}, base)
         roles[name] = Role(name, r["seat"], r["cli"], r.get("model", ""), r.get("effort", ""), stage,
-                           list(r.get("receives", [])), r.get("hands_off_to", ""),
-                           {k: v for k, v in r.items() if k not in known})
-    # Seat aliases are unique across all role entries (charter §2). A seat alias labels one role
-    # instance; one *agent* (cli + model + profile) may still fill several roles under different aliases,
-    # e.g. "rev2" as cold reviewer and "rev2.judge" as judge.
+                           list(r.get("receives", [])), r.get("hands_off_to", ""), extra)
     for name, role in roles.items():
         if role.seat in seats:
             raise ConfigError(f"duplicate seat alias {role.seat!r} on roles {seats[role.seat]} and {name}")
@@ -109,15 +151,27 @@ def validate_job(raw: dict, *, path: Path | None = None, config_source: str = "a
     undefined = [n for n in raw.get("require_logins", []) if n not in (raw.get("login_commands") or {})]
     if undefined:
         raise ConfigError(f"require_logins names without a command in login_commands: {undefined}")
-    mi = int(raw.get("max_iterations", 3))
+    mi = raw.get("max_iterations", 3)
+    if isinstance(mi, str):
+        mi = int(mi)
     if mi < 1:
         raise ConfigError("max_iterations must be >= 1")
+    if mi > MAX_ITERATIONS_PER_MILESTONE:
+        raise ConfigError(
+            f"max_iterations must be at most {MAX_ITERATIONS_PER_MILESTONE} per milestone loop "
+            f"({MAX_ITERATIONS_PER_MILESTONE} is the maximum tikitaka)"
+        )
     tc = raw.get("token_cap")
     spec = raw.get("spec")
     if not spec:
         raise ConfigError("'spec' (path to the spec the artifact must satisfy) is required")
+    if "intent" in raw and not isinstance(raw["intent"], str):
+        raise ConfigError("'intent' must be text")
+    artifact = raw.get("artifact")
+    if artifact is not None and (not isinstance(artifact, str) or not artifact.strip()):
+        raise ConfigError("'artifact' must be a non-empty path")
     return Job(
-        name=raw.get("name") or (path.stem if path else "job"),
+        name=job_name,
         roles=roles,
         spec_path=(base / spec).resolve(),
         source_paths=[(base / s).resolve() for s in raw.get("sources", [])],
@@ -125,7 +179,7 @@ def validate_job(raw: dict, *, path: Path | None = None, config_source: str = "a
         artifact_name=raw.get("artifact_name", "artifact.md"),
         milestones=list(raw.get("milestones", [])),
         planned_functions=list(raw.get("planned_functions", [])),
-        max_iterations=mi,
+        max_iterations=int(mi),
         token_cap=int(tc) if tc is not None else None,
         double_check=dc,
         double_check_source=dc_source,
@@ -133,13 +187,17 @@ def validate_job(raw: dict, *, path: Path | None = None, config_source: str = "a
         user_channel=bool(raw.get("user_channel", True)),
         raw=raw,
         path=path,
+        preset=raw.get("preset"),
+        preset_report=report,
+        artifact=(base / artifact).resolve() if artifact is not None else None,
+        structured_output=structured_output,
     )
 
 
 def double_check_pair_present(job: Job) -> bool:
-    return "accuracy_reviewer_2" in job.roles and "cold_reviewer_2" in job.roles
+    return all(n in job.roles for n in PAIR)
 
 
 def extension_roles(job: Job, stage: str) -> list:
-    """Roles beyond the built-ins that are dispatched at ``stage`` (charter §2 extension mechanism)."""
-    return [r for n, r in job.roles.items() if n not in DEFAULT_STAGE and r.stage == stage]
+    """Roles beyond the built-ins that are dispatched at stage (charter §2)."""
+    return [r for n, r in job.roles.items() if not is_builtin(n) and r.stage == stage]

@@ -1,19 +1,44 @@
-"""CLI: python -m tikitaka run --config job.json [--config-from-user] [--project SLUG] [--session ID]
-                             [--override role=ENV1,ENV2] [--hub PATH] [--run-dir PATH]
-       python -m tikitaka profiles [--no-status]            (agent profiles on this machine)
-       python -m tikitaka profiles create --cli claude|codex --name NAME   (new profile; runs the CLI's own login)
-       python -m tikitaka profiles login --cli claude|codex --name NAME    (log in to an existing profile)
-       python -m tikitaka clear-project-overrides SLUG      (called by project-complete)"""
+"""CLI for running jobs, recording hand-conducted decisions and managing profiles."""
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
 
-from . import access, preflight, profiles
-from .config import load_job
-from .engine import Engine
+from . import access, follow_on, gates, preflight, profiles, selection
+from .config import PresetConfigError, load_job
+from .engine import Engine, Escalation
+from .runlog import RunLog, append_records, decision_issue, record_decision
+
+
+def _run_dir(args, job_name):
+    if args.run_dir:
+        return Path(args.run_dir)
+    base = Path(args.hub) / "_orchestrate" / f"{job_name}_{time.strftime('%Y%m%d_%H%M%S')}"
+    directory = base
+    if args.follow_on:
+        n = 1
+        while directory.exists():
+            n += 1
+            directory = base.with_name(f"{base.name}_{n}")
+    return directory
+
+
+def _decision_cmd(args):
+    try:
+        record = gates.validate_decision(json.loads(args.record.read_text(encoding="utf-8-sig")))
+        routed = gates.route_decision(record, can_check=args.can_check)
+    except (ValueError, OSError) as e:
+        print(f"invalid decision record: {e}")
+        return 2
+    with preflight.RunLock(args.run / "run"):
+        entry = record_decision(args.run, record, routed)
+        if routed["code_route"] == "issue_up":
+            append_records(args.run / "issue_ups.json", [decision_issue(entry)])
+    print(f"{routed['code_route']} (defect: {routed['defect'] or 'none'}): {routed['why']}")
+    return {"proceed": 0, "issue_up": 3, "source_check": 4}[routed["code_route"]]
 
 
 def main(argv=None) -> int:
@@ -25,8 +50,14 @@ def main(argv=None) -> int:
     r.add_argument("--project")
     r.add_argument("--session")
     r.add_argument("--override", action="append", default=[], help="role=ENV1,ENV2 (user-typed)")
-    r.add_argument("--hub", default=str(Path(__file__).resolve().parents[2]))
+    r.add_argument("--hub", default=str(selection.INSTALLATION_ROOT))
     r.add_argument("--run-dir")
+    r.add_argument("--follow-on", type=Path, help="read the last artifact and work list from this earlier run")
+    r.add_argument("--preflight-only", action="store_true", help="run setup checks and write the run record without calling any seat")
+    d = sub.add_parser("decision")
+    d.add_argument("--run", required=True, type=Path)
+    d.add_argument("--record", required=True, type=Path)
+    d.add_argument("--can-check", action="store_true")
     pr = sub.add_parser("profiles")
     pr.add_argument("action", nargs="?", choices=["list", "create", "login"], default="list")
     pr.add_argument("--cli", choices=sorted(profiles.CLIS))
@@ -35,28 +66,55 @@ def main(argv=None) -> int:
     c = sub.add_parser("clear-project-overrides")
     c.add_argument("slug")
     a = ap.parse_args(argv)
+    if a.cmd == "decision":
+        return _decision_cmd(a)
     if a.cmd == "clear-project-overrides":
         access.clear_project_overrides(a.slug)
         print(f"cleared overrides for project {a.slug}")
         return 0
     if a.cmd == "profiles":
         return _profiles_cmd(a)
-    job = load_job(a.config, config_source="user" if a.config_from_user else "agent")
+    try:
+        job = load_job(a.config, config_source="user" if a.config_from_user else "agent")
+    except PresetConfigError as e:
+        run_dir = _run_dir(a, e.job_name)
+        reason = f"blocked: invalid preset: {e}"
+        if a.follow_on:
+            try:
+                follow_on.check_destination(run_dir, a.follow_on)
+            except follow_on.FollowOnError as unsafe:
+                print(f"escalated: {unsafe}")
+                return 3
+        with preflight.RunLock(run_dir / "run"):
+            RunLog(run_dir).issue_up(reason, "have the user correct the preset selection, assignment or table", None, 0)
+        print(f"{reason}\nescalated: {run_dir}")
+        return 3
     if a.project:
         job.project = a.project
-    hub = Path(a.hub)
-    run_dir = Path(a.run_dir) if a.run_dir else hub / "_orchestrate" / f"{job.name}_{time.strftime('%Y%m%d_%H%M%S')}"
+    run_dir = _run_dir(a, job.name)
     overrides = []
     for o in a.override:
         role, _, envs = o.partition("=")
         overrides.append({"roles": [role], "access": [e for e in envs.split(",") if e]})
-    rc = _check_profiles(job)
-    if rc is not None:
-        return rc
-    with preflight.RunLock(run_dir / "run"):
-        status = Engine(job, run_dir, hub=hub, session_id=a.session, cli_overrides=overrides).run()
+    if a.follow_on:
+        try:
+            # Even creating the destination lock must leave the predecessor untouched.
+            follow_on.check_destination(run_dir, a.follow_on)
+        except follow_on.FollowOnError as e:
+            print(f"escalated: {e}")
+            return 3
+    try:
+        with preflight.RunLock(run_dir / "run"):
+            engine = Engine(job, run_dir, hub=Path(a.hub), session_id=a.session, cli_overrides=overrides,
+                            follow_on=a.follow_on, profile_check=_check_profiles)
+            status = engine.run(preflight_only=a.preflight_only)
+    except Escalation as e:
+        print(f"escalated: {e.reason}")
+        return 3
+    if engine.preflight_error:
+        print(engine.preflight_error)
     print(f"{status}: {run_dir}")
-    return {"finished": 0, "escalated": 3}.get(status, 1)
+    return {"finished": 0, "preflight_ok": 0, "escalated": 3}.get(status, 1)
 
 
 def _ask(question: str, input_fn=input) -> bool:
@@ -67,8 +125,7 @@ def _ask(question: str, input_fn=input) -> bool:
 
 
 def _check_profiles(job, *, interactive=None, input_fn=input, create=profiles.create, login=profiles.login):
-    """Stop before any model is called when a seat's profile is missing or logged out. In a terminal, ask the
-    user whether to create it / log in; otherwise print what to run and return 3 (the user must decide)."""
+    """Stop before any model is called when a seat's profile is missing or logged out."""
     if not any(r.cli in profiles.CLIS for r in job.roles.values()):
         return None
     interactive = sys.stdin.isatty() if interactive is None else interactive

@@ -1,0 +1,22 @@
+{
+  "description": "Parsing copied from query-trail hooks/gate.py sha256 ceb5d8b249be53beaf5ce1063e9bbfeb6ffdff31efea217281fe342fd176f597 (query-trail unchanged). Warning-only checks for agent environment scrubbing and explicit Codex sandbox selection.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/scrub_launch.py\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/codex_sandbox.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

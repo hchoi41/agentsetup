@@ -1,0 +1,8 @@
+field,value
+run_id,"""r0022"""
+mode,"""actual"""
+substep,"""convert"""
+input_key,"""04-web"""
+input_summary,"{""currency"":""USD"",""quantity"":""3"",""unit_price"":""985""}"
+substep_input,"{""currency"":""USD"",""quantity"":3,""unit_price"":985}"
+substep_output,2955

@@ -1,6 +1,7 @@
 ---
 name: cloud-sync
 description: "Publish a project or operation from the local-first hub to its OneDrive cloud counterpart: 10.INPUT and 30.OUTPUT are copied in full, whatever their size or file count, and 20.PROCESS goes up as its metadata plus a recipe — how the work was done and why — cross-checked by reverse engineering from the outputs. Use whenever the user wants to push, upload, sync, back up, publish, mirror, or put a project's inputs, outputs, working files, models, or logs on the cloud; mentions the OneDrive counterpart or cross-device / cross-agent access; asks 'what should I sync' or 'which files go to the cloud'; wants the recipe for a project written; or just finished a deliverable they want off the local hub. Distinct from session-handoff, which carries session RAM and continuity; cloud-sync carries the work itself. Always run it instead of hand-copying to OneDrive, so nothing in INPUT or OUTPUT is left behind, secrets never leak, and the working bulk stays local."
+disable-model-invocation: true
 ---
 
 # Cloud Sync
@@ -145,4 +146,3 @@ Earlier receipts used auto-uploaded/manual-required/pointered categories. On thi
 - `references/exclude_and_secrets.md` — the only things not copied, the secret patterns, and the blockers. Read in Step 2.
 - `references/recipe.md` — the recipe format, how to write it, and the reverse-engineering check. Read in Step 4.
 - `references/job_profiles.md` — what a repeat needs, by kind of work. Read in Step 4.
-- `evals/evals.json` — sample trigger/behaviour test prompts.

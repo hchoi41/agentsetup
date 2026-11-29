@@ -10,8 +10,8 @@ agent or CLI needs to be installed before this conversation.
 > Do not preselect tools or treat my current chat application as an installed CLI.
 > Explain that none keeps my current single-agent workflow available but disables
 > Max's multi-agent runner. OpenCode currently supports single-agent use in this
-> system; Gemini's conductor adapter is experimental. The default multi-agent job
-> uses Codex, GitHub Copilot CLI and Claude Code. A different selection needs a
+> system; Gemini CLI and GitHub Copilot CLI cannot run multi-agent jobs here. The
+> multi-agent runner uses Codex and Claude Code seats only. A different selection needs a
 > compatible job configuration; do not silently substitute providers or models.
 >
 > Inspect the existing installation without changing it. If I need a clean hub,
@@ -35,9 +35,9 @@ The assisting agent should show the detected CLI availability beside these choic
 without selecting them automatically:
 
 - **Codex** — OpenAI's CLI; supported by the bundled conductor.
-- **Claude Code** — Anthropic's CLI; supported for reviewer/referee roles.
-- **GitHub Copilot CLI** — GitHub's terminal agent; supported by the conductor.
-- **Gemini CLI** — Google's CLI; the existing conductor adapter is experimental.
+- **Claude Code** — Anthropic's CLI; supported by the bundled conductor.
+- **GitHub Copilot CLI** — GitHub's terminal agent; skill adapters only; it cannot run conductor seats.
+- **Gemini CLI** — Google's CLI; no conductor adapter (not available for multi-agent jobs).
 - **OpenCode** — native skill adapters; no bundled conductor adapter yet.
 - **None** — install no CLI; use the current AI alone; multi-agent runs disabled.
 

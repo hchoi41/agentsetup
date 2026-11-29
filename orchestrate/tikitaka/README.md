@@ -1,345 +1,443 @@
 # tikitaka
 
-tikitaka is the build-and-review loop engine in `orchestrate/tikitaka`. You give it a job config (a JSON file) that names a spec, the sources the artifact must be accurate to, and the roles that build, review, judge, check and audit. The engine runs the loop. Gates, access control and the records are enforced in code. It then writes everything it did to a run directory.
-
-This README is for the user and for any AI agent setting up a job.
+Tikitaka 1.2.0 builds and reviews a text artifact against its specification. A job JSON supplies the work. The user can select a local role preset or supply the team in the job. The engine runs the seats, validates their replies and writes a run directory containing the artifact, evidence, decisions and audit.
 
 ## Authority and tests
 
-- **The role charter is the authority** (`docs/tikitaka_role_charter.md` in the agentsetup package). It is the source of truth for roles, gates, access and the loop. If this README and the charter disagree, the charter wins. The code cites the charter by section:
-  - `config.py`: job config, charter §2
-  - `access.py`: overrides and double-check, charter §3.6 and §5
-  - `engine.py`: the loop, charter §4, §6 and §7
-  - `runlog.py`: the run directory, charter §8
-- **The test suite is in `tests/tikitaka`.** The `fake` CLI (see the roles block) lets tests run seats as local Python scripts.
+The role charter governs roles, access, gates and the loop. The packaged charter path is `docs/tikitaka_role_charter.md`. This manual describes the 1.2.0 implementation.
+
+| Module | Responsibility |
+|---|---|
+| `config.py`, `presets.py`, `role_names.py`, `profiles.py` | Job input, team resolution and profiles (§2) |
+| `selection.py`, `access.py`, `preflight.py`, `seats.py` | Installer CLI selection, double-check, worker access and actual launch arguments (§§3.6, 5) |
+| `engine.py`, `gates.py`, `schemas.py` | Loop, decisions, vendor shapes and acceptance gates (§§4, 6, 7) |
+| `follow_on.py`, `runlog.py` | Predecessor checks and the run record (§§6.7, 8) |
+
+The engine uses the Python standard library. Run `python -m pytest tests/tikitaka` from the hub or scratch root for the test suite. The `fake` seat adapter runs local Python scripts for deterministic tests. To include the installer guard integration tests, put `pwsh` on `PATH` and set `TIKITAKA_TEST_SELECTION_GUARD` to the real `Assert-AgentCliSelection.ps1`. The tests copy that file into temporary installations with their own selection records.
 
 ## Running a job
 
-Run these commands from `orchestrate/`:
+Run from `orchestrate/`. Brackets in the synopsis mark optional arguments.
 
-```
+```text
 python -m tikitaka run --config job.json [--config-from-user] [--project SLUG] [--session ID]
                        [--override role=ENV1,ENV2] [--hub PATH] [--run-dir PATH]
-python -m tikitaka profiles [--no-status]
+                       [--follow-on EARLIER_RUN] [--preflight-only]
+python -m tikitaka decision --run RUN_DIR --record DECISION.json [--can-check]
+python -m tikitaka profiles [list] [--no-status]
 python -m tikitaka profiles create --cli claude|codex --name NAME
 python -m tikitaka profiles login  --cli claude|codex --name NAME
 python -m tikitaka clear-project-overrides SLUG
 ```
 
-### `run` flags
-
-| Flag | Meaning |
+| `run` flag | Meaning |
 |---|---|
-| `--config PATH` | Required. The job config JSON. Relative paths inside it (`spec`, `sources`) resolve against the config file's own directory. |
-| `--config-from-user` | Pass this only when the user wrote or passed the config. Without it, the config is treated as agent-written and its `double_check` block is ignored (see [Double-check](#double-check)). |
-| `--project SLUG` | Sets the project slug and replaces any `project` value in the config. This selects the project settings file. |
-| `--session ID` | Sets the session id. This selects the session settings file when no project is set. |
-| `--override role=ENV1,ENV2` | Lets the named role's worker receive the listed environment variables, which are otherwise scrubbed. Repeat the flag to add more overrides. Only the user may type this flag (see [Live-access rule](#live-access-rule-for-workers)). |
-| `--hub PATH` | The hub root. The default is the directory that contains `orchestrate/`. |
-| `--run-dir PATH` | Where the run directory goes. The default is `<hub>/_orchestrate/<job name>_<YYYYmmdd_HHMMSS>`. |
+| `--config PATH` | Required job JSON. `spec`, `sources`, `artifact` and role `read_dirs` resolve relative to the config file. |
+| `--config-from-user` | Use only for a config written or passed by the user. Enables consideration of its `double_check` block. Preset selection needs no such flag. |
+| `--project SLUG` | Replaces the config's `project` and selects project settings. |
+| `--session ID` | Selects session settings when the job has no project. |
+| `--override role=ENV1,ENV2` | User-typed grant of named environment variables to one role. Repeat for other grants. |
+| `--hub PATH` | Hub root, by default the directory containing `orchestrate/`. |
+| `--run-dir PATH` | Output directory. Default `<hub>/_orchestrate/<job name>_<YYYYmmdd_HHMMSS>`. Use a new directory for each job. |
+| `--follow-on EARLIER_RUN` | Read an unlocked predecessor and start a separate job with the current config. A default follow-on directory gets a numeric suffix if needed to avoid an existing directory. |
+| `--preflight-only` | Load the job, run its normal preflight checks and write the run records. Success prints `preflight_ok` and exits 0. The engine writes the audit itself and stops before seat dispatch. |
 
-When the run ends, the command prints `<status>: <run directory>` and exits with the code given in [Statuses and exit codes](#statuses-and-exit-codes).
+An ordinary completed invocation prints `<status>: <run directory>`. A runner holds an exclusive `run.lock` containing its PID and removes it on normal exit. A second runner cannot acquire it. Stale locks require manual inspection. Check that the recorded process has ended before removing its lock.
 
-Two runners can never write to one run directory at the same time. A run holds `run.lock` in its run directory and deletes it at the end. If the lock already exists, the command stops with a `PreflightError` "another runner holds …"; Python prints a traceback and exits 1. The engine does not detect stale locks. If a run crashed or was killed, `run.lock` remains; check that the pid it holds is no longer running, then delete the file by hand.
+### Saved agent CLI selection
 
-If the job config is invalid, `run` stops with a `ConfigError` before any run starts; Python prints a traceback and exits 1. Examples: a mandatory role is missing, `spec` is missing, or two roles share a seat alias.
+The public installer records the user's selected CLIs in `00.ABOUT/AGENT_CLI_SETUP.json`. Before checking logins or calling any seat, `run` invokes `scripts/Assert-AgentCliSelection.ps1` from the installation root, the directory containing `orchestrate/`. This applies to ordinary, follow-on and preflight-only jobs. `--hub` supplies the hub argument independently of where the guard is installed.
+
+```text
+pwsh -NoProfile -NonInteractive -Command "& '<guard>' -InstallationRoot '<installation-root>' -HubRoot '<hub>' -RequiredClis @('claude','codex')"
+```
+
+The engine passes a PowerShell array containing each assigned `claude` or `codex` CLI once, sorted by name, including configured replacements. A job using only Codex passes `@('codex')`. A job using neither passes `@()`. Path literals double embedded single quotes. On a nonzero exit the runner prints the guard's output, records `preflight_failed` and exits 1 before contacting a provider. A directory at the guard path or an error starting the guard also stops the job. When the guard is missing, the runner checks the installation root, the hub and the ancestors of both for saved state. Finding state requires repairing the installation. With neither guard nor state, the job proceeds. `process.md` records the guard path and result or that no guard is installed.
 
 ### Agent profiles
 
-The engine uses the agent profiles already set up on the machine. It ships with no profile names. A profile is a CLI's own config folder in the user's home directory:
+A profile is a CLI configuration folder on this machine. The engine uses the installed profiles.
 
-| CLI | Profile folders | Profile name | Given to the seat as |
+| CLI | Folders under the user's home | Profile names | Variable given to seat |
 |---|---|---|---|
-| `claude` | `~/.claude`, `~/.claude-<x>` | `claude`, `claude-<x>` | `CLAUDE_CONFIG_DIR` |
-| `codex` | `~/.codex`, `~/.codex-<x>` | `codex`, `codex-<x>` | `CODEX_HOME` |
+| `claude` | `.claude`, `.claude-<x>` | `claude`, `claude-<x>` | `CLAUDE_CONFIG_DIR` |
+| `codex` | `.codex`, `.codex-<x>` | `codex`, `codex-<x>` | `CODEX_HOME` |
 
-A folder counts only when it holds the CLI's own files (`.claude.json`, `.credentials.json`, `settings.json` or `projects/` for claude; `auth.json` or `config.toml` for codex). A folder set in `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is found too. `python -m tikitaka profiles` lists the profiles with each one's login status, read from the CLI's own status command (`claude auth status`, `codex login status`).
+Claude discovery looks for `.claude.json`, `.credentials.json`, `settings.json` or `projects`. Codex discovery looks for `auth.json` or `config.toml`. A folder pointed to by the corresponding environment variable is also discovered if it contains a marker. `profiles` lists names, paths and the CLI's own login status. `--no-status` skips the status calls.
 
-Every `claude` and `codex` seat names its profile in the job config (`"profile": "claude-x"`). Before any model is called, `run` checks that each named profile exists and is logged in. If not:
+Each directly assigned Claude or Codex role names a discovered profile or its path. Presets can resolve the profile through the user's agent table. The profile pass checks the assigned roles and runs `claude auth status --json` or `codex login status`. Nested reviewer replacements are outside this profile pass.
 
-- **In a terminal**, it shows what is missing and the profiles that exist, then asks whether to create the profile or log in to it. If none are found at all, it asks "No agent profiles found. Create agent profiles now?". Creating a profile makes the folder and runs the CLI's own login (`claude auth login`, `codex login`). The engine never reads or stores credentials. Answering no stops the run and changes nothing.
-- **Without a terminal** (an agent running the job), it prints the exact `profiles create` or `profiles login` command, makes no change, and exits 3, so the agent must ask the user.
+- In a terminal the CLI reports missing profiles or logins and can offer to create a profile or log in, with the user's agreement. `profiles create` creates the folder and runs `claude auth login` or `codex login`. It refuses an existing profile. A name is the CLI name or a `<cli>-<name>` matching the lowercase naming rules. Declining the offered fix stops the run.
+- Without a terminal the command reports a needed config correction or prints the applicable create/login commands and exits 3. The engine records the profile block in the run directory. It uses the CLI's login commands without reading credential contents.
 
-`profiles create --name` takes `<cli>` (the default folder) or `<cli>-<name>` with lowercase letters, digits, `-` or `_`. It refuses a folder that is already a profile.
+### Presets
 
-### `clear-project-overrides SLUG`
+Only the user writes live presets. The reader opens the selected preset and its optional lookup tables for reading. Agents can show template text. The defaults are:
 
-Run this when a project is finished to drop its overrides and double-check setting; the hub's project-complete procedure calls it. It edits the project settings file for `SLUG`:
+```text
+~/.maxagent/tikitaka/
+  agents.txt
+  models.txt
+  presets/
+    preset-1.txt
+    preset-2.txt
+    preset-3.txt
+    preset-4.txt
+    preset-5.txt
+```
 
-1. It removes `overrides`.
-2. It removes `double_check`.
-3. It sets `"completed": true`.
+Set `"preset": "preset-1"` using the stem, without `.txt` or a path. Only those five exact filenames are recognized. Other `.txt` filenames are ignored and listed in the successful preset report. There is no role-count limit. The test-only directory settings are `TIKITAKA_SETTINGS_ROOT` for the entire settings tree, including both tables, and `TIKITAKA_PRESETS_DIR` for the presets directory alone. `TIKITAKA_PROFILE_HOME` can isolate profile discovery in fixtures. Keep fixture tables and presets out of live settings.
 
-It prints `cleared overrides for project SLUG` and exits 0.
+A preset is UTF-8 text, optionally with a BOM. Each nonblank line before its first `#` has four pipe-separated fields. Surrounding whitespace is trimmed.
 
-## What a run does
+```text
+# Example fragments. The display names and aliases need matching local table entries.
+accuracy_reviewer | reader | Review Model | medium
+accuracy_reviewer | reader | Review Model | ultracode
+cold_reviewer | | |
+researcher | | |
+```
 
-1. **Preflight.** The engine:
-   - collects active overrides;
-   - rejects overrides found in agent-writable places;
-   - checks that every `claude` and `codex` CLI the roles use resolves to a real application file, not a shell function or alias;
-   - checks that every `claude` and `codex` seat's profile exists on this machine and is logged in (see [Agent profiles](#agent-profiles));
-   - runs the `require_logins` checks.
-2. **Research (optional).** If a `researcher` role exists, it runs on the brief. Then any `before_plan` extension roles run.
-3. **Plan.** The engine writes `plan.md` from the brief, planned functions, milestones and roles. The judge must agree before the run continues. This is the `plan_approval` gate.
-4. **Milestone loops.** Each milestone runs one loop. With no milestones, there is one loop, `m1`. Each round:
-   1. `build` extensions run.
-   2. The builder writes a new artifact version.
-   3. The reviewers run in parallel. When double-check is active, a second pair runs too.
-   4. `review` extensions run.
-   5. The judge gives a verdict.
+The second accuracy slot above is `accuracy_reviewer_n2`. A complete preset also needs the assignments described under **Empty roles**. A full assignment supplies agent, model and effort together. An omitted known role or three empty assignment fields leave that role empty. The report's `empty` includes both cases. `skipped` identifies explicitly empty lines. An empty line for a named extension still requires its stage declaration in the job. A blank separator creates no slot.
 
-   The loop ends when the judge says `improvement_necessary: "no"`, when `max_iterations` is reached, or when `token_cap` is reached. `stopped_by_cap` (seen in `audit_digest.json`) is set both when the cap stops a loop and when `max_iterations` is reached without the judge saying `improvement_necessary: "no"`. The judge must then agree that the milestone is reached. This is the `milestone_m<k>` gate.
-5. **QA/QC.** QA/QC checks each planned function against the final artifact. If any function fails and the judge agrees, the engine makes one bounded fix. This is the `qa_failure_handling` gate. The bounded fix:
-   1. The builder changes only what the failed functions need.
-   2. The accuracy reviewer reviews the fix.
-   3. The judge decides whether to accept the fix.
-   4. QA/QC runs again.
+| Input | How it resolves |
+|---|---|
+| `agent` | A discovered `claude`, `codex` or correspondingly prefixed profile name takes precedence. Otherwise the engine looks up the exact, case-sensitive alias in `<settings root>/agents.txt`. Each row is `agent \| cli \| profile`. For `fake`, the third field is the test script path, relative to the settings root unless absolute. |
+| `model` | A display name in `<settings root>/models.txt` resolves by case-insensitive name and matching CLI. Rows are `display name \| cli \| value`. Otherwise a direct vendor value must match `[a-z0-9][a-z0-9._:-]*`. This is a syntax check. Actual model support is determined by the vendor. Mapped values pass through. A `fake` seat keeps its supplied model text. |
+| `effort` | Lowercase the input, map `extra high` and `x-high` to `xhigh`, then accept an ordinary `[a-z]+` value. Vendor support is checked at launch. In a preset `ultracode` selects the Claude tool route with no `--effort` flag. It rejects on other CLIs. |
+| `role` | A built-in or a job-declared extension. Primary accuracy and cold roles and declared extensions can repeat. The ordinal counts all lines for the base role, even an empty first slot. Later names use `_n2`, `_n3`, etc. Other built-ins reject a repeat. A generated slot must have a distinct name. |
 
-   A second failure escalates. There is never a second bounded fix.
-6. **Finish.** The judge must agree that the run should finish with the final version. This is the `finish` gate.
-7. **Audit.** The engine always writes `audit_digest.json` and `AUDIT.md`, even when the run escalates or fails preflight.
+Both optional tables accept `claude`, `codex` and `fake` rows, comments and blank lines. Conflicting entries for one key reject the table. Direct profile names and direct CLI model values can be used without tables. To resolve a team written with aliases and display names, the user supplies the real tables as well as the preset.
 
-Reviews, verdicts, agreements and QA/QC results are validated by code. An invalid output, or a cut-off review, verdict or agreement, is rejected and the seat is called again, up to 3 attempts per seat; a cut-off retry uses one of those attempts. For `accuracy_reviewer` and `cold_reviewer` (and the `_2` pair), if all 3 primary attempts fail and the role has a `replacement`, the replacement seat gets its own 3 attempts. The judge's acceptance of a QA bounded fix gets one attempt; an invalid answer escalates.
+The shipped [role template](role-preset-template.txt), [example agent table](agents.example.txt) and [example model table](models.example.txt) are reference files. The template lists all built-ins, repeats and a `style_checker` extension example. Keep that line only for a job with its stage declared. The real files live in the user's settings root.
+
+Preset assignment takes precedence over job `seat`, `cli`, `model`, `effort`, `profile`, `script` and `ultracode` for the assigned slot. Role-specific metadata such as `tools`, `read_dirs`, `replacement` and `instruction` may come from the job. Configure a repeated built-in's metadata under its resolved name, for example `accuracy_reviewer_n2`. Repeated extensions inherit their base declaration and may have slot-specific metadata. Preset aliases are generated from agent and slot, sanitized and made unique. `roles_resolved.json` shows what the engine actually used.
+
+A partly filled line, unknown agent, malformed effort, unresolved display name or invalid extension declaration rejects the preset before seat launch. Line errors report file, line number and original text. Invalid selection or an absent file reports the name or path. The CLI records `blocked: invalid preset: …`, writes `ESCALATION.md` and `issue_ups.json` in a safe run directory, and exits 3. A mapped profile that is absent or logged out is handled by the later profile check.
+
+**Preset trial pass criterion.** A real job must reach `finished` under `preset-1`. Its run directory must record the resolved roles, delivery of all three validated accuracy reviews and the validated cold review to the judge, the invocation of any tool-enabled review seat, the verdict, the audit and the judge's agreements.
 
 ## Job config
 
-### Example
+### Example config with an example roles block
 
+This is an **example** of direct assignment. Replace the angle-bracket model placeholders with actual job-supplied CLI values and select profiles present on the machine. The cloud login check illustrates an optional dependency. Most jobs omit it.
+
+<!-- example-model-ids: begin -->
 ```json
 {
   "name": "tikitaka_readme",
   "spec": "spec.md",
   "sources": ["../tikitaka/config.py", "../tikitaka/engine.py"],
-  "brief": "Write orchestrate/tikitaka/README.md per the spec.",
+  "brief": "Write the engine README from its specification and implementation.",
+  "intent": "Give the next conductor a manual they can use to run and inspect a job.",
   "artifact_name": "README.md",
   "planned_functions": ["Explains how to run a job", "Lists the run directory files"],
   "milestones": [],
   "max_iterations": 2,
   "token_cap": null,
+  "structured_output": true,
   "project": "my-project",
   "user_channel": true,
   "require_logins": ["cloud"],
   "login_commands": {"cloud": ["gcloud", "auth", "print-access-token", "--quiet"]},
   "roles": {
-    "orchestrator":      {"seat": "engine",     "cli": "internal"},
-    "builder":           {"seat": "bld",        "cli": "claude", "profile": "claude",   "model": "claude-opus-5-5", "effort": "high"},
-    "accuracy_reviewer": {"seat": "rev1",       "cli": "codex",  "profile": "codex",    "model": "gpt-6-astra", "effort": "ultra", "sandbox": "read-only",
-                          "replacement": {"seat": "bld.acc", "cli": "claude", "profile": "claude", "model": "claude-opus-5-5", "effort": "high"}},
-    "cold_reviewer":     {"seat": "rev2",       "cli": "claude", "profile": "claude-b", "model": "claude-fable-5-1", "effort": "high"},
-    "judge":             {"seat": "rev2.judge", "cli": "claude", "profile": "claude-b", "model": "claude-fable-5-1", "effort": "high"},
-    "qa_qc":             {"seat": "rev1.qa",    "cli": "codex",  "profile": "codex",    "model": "gpt-6-astra", "effort": "ultra"},
-    "auditor":           {"seat": "rev2.audit", "cli": "claude", "profile": "claude-b", "model": "claude-fable-5-1", "effort": "medium"},
-    "style_checker":     {"seat": "sty",        "cli": "claude", "profile": "claude",   "model": "claude-sonnet-5-5", "stage": "build",
-                          "receives": ["plan"], "hands_off_to": "builder",
-                          "instruction": "List style rules the builder must follow."}
+    "orchestrator": {"seat": "engine", "cli": "internal"},
+    "builder": {"seat": "bld", "cli": "claude", "profile": "claude", "model": "<builder-model>", "effort": "high"},
+    "accuracy_reviewer": {
+      "seat": "rev1", "cli": "codex", "profile": "codex", "model": "<accuracy-model>", "effort": "ultra", "sandbox": "read-only",
+      "replacement": {"seat": "alt-acc", "cli": "claude", "profile": "claude", "model": "<replacement-model>", "effort": "high"}
+    },
+    "cold_reviewer": {"seat": "rev2", "cli": "claude", "profile": "claude-b", "model": "<cold-model>", "effort": "high"},
+    "judge": {"seat": "rev2-judge", "cli": "claude", "profile": "claude-b", "model": "<judge-model>", "effort": "high"},
+    "qa_qc": {"seat": "rev1-qa", "cli": "codex", "profile": "codex", "model": "<qc-model>", "effort": "ultra"},
+    "auditor": {"seat": "rev2-audit", "cli": "claude", "profile": "claude-b", "model": "<audit-model>", "effort": "medium"},
+    "style_checker": {
+      "seat": "sty", "cli": "claude", "profile": "claude", "model": "<style-model>", "effort": "medium",
+      "stage": "build", "receives": ["plan"], "hands_off_to": "builder",
+      "instruction": "List the style rules that apply to this artifact."
+    }
+  }
+}
+```
+<!-- example-model-ids: end -->
+
+With a preset containing the needed assignments, a small job can instead be written as:
+
+```json
+{
+  "name": "review_draft",
+  "preset": "preset-1",
+  "spec": "spec.md",
+  "artifact": "draft.md",
+  "brief": "Check the supplied draft against the specification.",
+  "planned_functions": ["Explains the procedure in the specification"],
+  "roles": {
+    "source_checker": {"tools": ["Read", "Grep"], "read_dirs": ["evidence"]}
   }
 }
 ```
 
-Seat aliases (`bld`, `rev1`, ...) and profile names (`claude`, `claude-b`, `codex`) are examples: use the profiles `python -m tikitaka profiles` lists on your machine. `require_logins` is only for jobs that need an outside login (here a cloud CLI); most jobs leave it out.
+Here `artifact` can supply the first version if the builder is empty. The illustrated `tools` metadata applies if the preset assigns a compatible source checker.
 
 ### Top-level keys
 
 | Key | Default | Meaning |
 |---|---|---|
-| `name` | config file name without extension | The job name. It is used in the plan, the audit and the default run directory name. |
-| `spec` | **required** | Path to the spec the artifact must satisfy. Every reviewer, the judge and the builder receive it. |
-| `sources` | `[]` | Paths to files the artifact must be accurate to. The builder, accuracy reviewers and judge receive their contents. The cold reviewer does not, by design. |
-| `brief` | `""` | Short task description. It goes into the plan and is the input to the researcher and to `before_plan` extensions. |
-| `artifact_name` | `"artifact.md"` | File name for saved versions: `artifacts/v<N>_<artifact_name>`. |
-| `planned_functions` | `[]` | The functions the artifact must deliver. QA/QC gives each one a pass or fail, and a pass needs a verbatim quote from the artifact as evidence. |
-| `milestones` | `[]` | One loop runs per entry, keyed `m1`, `m2`, …. An empty list means one loop, `m1`. |
-| `max_iterations` | `3` | Maximum rounds per milestone loop. Must be ≥ 1. |
-| `token_cap` | `null` | Token threshold. It is checked only before each milestone round; if the running total has reached it, that loop stops. A round in progress, milestone agreements, QA/QC, the bounded fix, the finish gate and the audit still run and can push the total past the cap. `stopped_by_cap` (seen in `audit_digest.json`) is set both when the cap stops a loop and when `max_iterations` is reached without the judge saying `improvement_necessary: "no"`. `null` means no cap. |
-| `double_check` | `{"enabled": false}` | Adds a second reviewer pair. It is honoured only with `--config-from-user`. See [Double-check](#double-check). |
-| `project` | `null` | Project slug. It selects `projects/<slug>.json` in the settings root. `--project` replaces it. |
-| `user_channel` | `true` | Boolean. It is loaded into the job. The loop in this version does not act on it. |
-| `require_logins` | `[]` | Login names checked during preflight, for jobs that need an outside login (a cloud CLI, a workspace account). A failed login ends the run as `preflight_failed`. |
-| `login_commands` | `{}` | Map of login name to a command (argv list) that must exit 0 when the login is valid. There are no built-in logins: every name in `require_logins` needs a command here, or the config is rejected. |
-| `roles` | **required** | See [Roles block](#roles-block). |
+| `name` | Config stem | Name in plan, audit and default run directory. |
+| `spec` | Required | UTF-8 specification file for the builder, reviewers and judge. |
+| `sources` | `[]` | UTF-8 files sent to the builder, accuracy reviewers, judge and an invoked source checker. Excluded from the cold prompt. |
+| `brief` | `""` | Task description for the plan, researcher and `before_plan` extensions. |
+| `intent` | `brief` | Text stating the outcome and delegated purpose. Used in builder and judge decision prompts. |
+| `preset` | Absent | Select a recognized team by stem. Without it the direct roles rules apply. |
+| `roles` | Required without `preset` | Direct assignments, or job-specific metadata and extension declarations when a preset supplies the team. |
+| `artifact` | Absent | Path to an existing UTF-8 artifact. An empty builder may install it as v1. In a normal run with a builder the first build starts from the brief. A carried follow-on snapshot takes precedence when available. |
+| `artifact_name` | `"artifact.md"` | Filename portion of `artifacts/v<N>_<artifact_name>`. |
+| `planned_functions` | `[]` | Ordered functions for an assigned QA seat, labeled `Q1`, `Q2`, etc. A pass needs evidence quoted from the artifact. |
+| `milestones` | `[]` | One loop per entry. An empty list runs one loop, `m1`. |
+| `max_iterations` | `3` | Maximum rounds per milestone loop, from 1 to 12. This setting places no cap on the run-wide total across milestones. |
+| `token_cap` | `null` | Total-token threshold checked at the start of each milestone round. Active rounds and later gates, QA, fix and audit may exceed the threshold. |
+| `structured_output` | `true` | Boolean. Requests vendor schemas on supported structured calls. The engine validators run with either value. |
+| `double_check` | `{"enabled": false}` | Optional reviewer pair. A job-config value needs `--config-from-user`. |
+| `project` | `null` | Slug for project settings. `--project` replaces it. |
+| `user_channel` | `true` | Loaded into the job. The engine has no between-round user-input channel. |
+| `require_logins` | `[]` | Names of extra authenticated commands the job needs checked before seat dispatch. |
+| `login_commands` | `{}` | Map each required name to an argv list that exits 0 on success. There are no built-in extra logins. An undefined name rejects the config. |
 
-Do not put a top-level `overrides` key in the job config. The job config is an agent-writable source. Overrides found there are rejected, never applied, and logged in `overrides.json` and `process.md`.
+A top-level `overrides` in a job JSON is rejected as a grant and logged in `overrides.json` and `process.md`. `--config-from-user` controls the provenance of `double_check` only.
 
 ### Roles block
 
-**Mandatory roles:**
+Direct jobs require entries for `orchestrator`, `builder`, `accuracy_reviewer`, `cold_reviewer`, `judge` and `auditor`. Optional built-ins are `qa_qc`, `researcher`, `source_checker`, repeated reviewers `accuracy_reviewer_n<k>` and `cold_reviewer_n<k>` (`k ≥ 2`), and the separately activated `accuracy_reviewer_2` / `cold_reviewer_2` pair. The orchestrator is internal coordination even if assigned an external CLI.
 
-- `orchestrator`
-- `builder`
-- `accuracy_reviewer`
-- `cold_reviewer`
-- `judge`
-- `qa_qc`
-- `auditor`
-
-**Optional built-in roles:**
-
-- `researcher`
-- `accuracy_reviewer_2` and `cold_reviewer_2`: the double-check pair.
-
-**Extension roles.** Any other role name is an extension role, and it must set `stage`.
-
-| Key | Meaning |
+| Role key | Behavior |
 |---|---|
-| `seat` | **Required.** The seat alias. It must be unique across all roles. It labels one role instance, so one agent can fill several roles under different aliases, for example `rev2` and `rev2.judge`. |
-| `cli` | **Required.** One of `claude`, `codex`, `copilot`, `fake`, `internal`. Notes on some values: <ul><li>`internal` is accepted for any role by validation, but there is no `internal` seat adapter. Use it only for `orchestrator` (never dispatched) and `auditor` (the engine writes the fallback audit). Any other role set to `internal` fails when it is called.</li><li>`copilot` passes validation but has no seat adapter in this version, so a role that is actually called with it fails.</li><li>`fake` runs the Python script named by the role's `script` key, for tests.</li></ul> |
-| `model` | The model name. It is passed to the CLI (`--model` for claude, `-m` for codex). |
-| `effort` | Reasoning effort (`--effort` for claude, `model_reasoning_effort` for codex). Defaults to `high` at call time. |
-| `profile` | **Required for `claude` and `codex` seats.** The name of an agent profile on this machine (`claude`, `claude-<x>`, `codex`, `codex-<x>`), or the path of one. The engine checks it exists and is logged in, then sets it for that seat only (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`). See [Agent profiles](#agent-profiles). |
-| `sandbox` | `codex` only. The sandbox mode, default `read-only`. These restrictions apply: <ul><li>Review seats must run `read-only`. The review seats are `accuracy_reviewer`, `cold_reviewer`, both `_2` reviewers, `judge`, `qa_qc` and `auditor`.</li><li>`workspace-write` is refused on Windows.</li><li>The sandbox check runs when the seat is called, not in the Preflight step. A violation raises a preflight error and the run ends `preflight_failed`, so this can happen mid-run after artifacts exist.</li><li>A sandbox violation on the auditor seat does not change the status; the engine logs the failure and writes the fallback audit.</li></ul> |
-| `cutoff_seconds` | The only way to put a time limit on a seat. See the [cut-off prevention rule](#cut-off-prevention-rule). |
-| `replacement` | A fallback seat for reviewer roles (`accuracy_reviewer`, `cold_reviewer` and their `_2` pair), written as an object with `seat`, `cli`, `model`, `effort` and any other role keys. It is used only when all 3 primary attempts fail (invalid or cut-off output). The replacement seat then gets its own 3 attempts. The swap is recorded in the audit. |
-| `stage` | When an extension role runs. It must be one of `before_plan`, `build`, `review`, `verdict`, `after_loop`, `final`. <ul><li>Built-in roles have fixed stages, so they do not need this key.</li><li>This version dispatches extension roles only at `before_plan`, `build` and `review`.</li><li>A role with `verdict`, `after_loop` or `final` passes validation but is not called.</li></ul> |
-| `receives` | A list of the inputs the role is meant to receive, following the charter's lists. The engine stores the list. The actual inputs are fixed by stage: <ul><li>`before_plan` gets the brief.</li><li>`build` gets the plan.</li><li>`review` gets the current artifact.</li></ul> |
-| `hands_off_to` | The role the output is meant for. It is recorded in `extensions/<stage>_<role>.json` and labels the output. What happens to the output depends on the stage: <ul><li>`before_plan` output is added to the plan's research section.</li><li>`build` output is given to the builder as additional input.</li><li>`review` output is recorded only.</li></ul> |
-| `instruction` | The task text in an extension role's prompt. |
+| `seat` | Required in direct entries. Unique alias across assigned roles. One agent can hold several roles under distinct aliases. |
+| `cli` | Required in direct entries. Only `claude` and `codex` run vendor seats. `fake` runs local test scripts. `internal` provides engine coordination and the fallback audit. The parser accepts `copilot` for old configs. Copilot cannot run a job. |
+| `model`, `effort` | The preset or job must supply a model and effort for every vendor seat, including replacements. There is no default effort. A missing assignment records an issue-up before profile checks or seat calls. The adapter passes `--model` and `--effort` to Claude, `-m` and `model_reasoning_effort` to Codex. The Claude `ultracode` route deliberately leaves ordinary effort empty and omits `--effort`. |
+| `profile` | Discovered Claude/Codex profile name or folder path. The adapter uses the resolved profile folder for the seat. |
+| `sandbox` | Codex, default `read-only`. Reviewers, judge, QA, auditor and source checker must use `read-only`. Windows refuses `workspace-write` and adds `-c windows.sandbox="mxc"`. Checked as the call is built. |
+| `cutoff_seconds` | Explicit seat timeout. There is no default timeout. |
+| `replacement` | Alternate reviewer assignment object with `seat`, `cli`, model, effort and relevant role options. Used after three failed primary attempts on that review. The replacement gets three attempts and the same role's access grants. A replacement does not become the permanent primary for later rounds. |
+| `tools`, `read_dirs`, `ultracode` | Read-only review/source-check route described below. Also validated for configured replacements. |
+| `setting_sources` | Claude `--setting-sources` value, empty by default. |
+| `script` | Python script for `fake`. A direct role's script is resolved from the launch directory. A preset's fake agent table resolves it against the settings root. |
+| `stage` | Required on extensions. Accepts `before_plan`, `build`, `review`, `verdict`, `after_loop`, `final`. The loop dispatches extensions at `before_plan`, `build` and `review` only. Built-in dispatch is fixed. |
+| `receives`, `hands_off_to`, `instruction` | `instruction` goes in the extension prompt. `receives` is stored. Stage selects the actual input (brief, plan or artifact). `hands_off_to` labels the recorded output. Before-plan output joins the plan's research, build output is sent to the builder, and review-stage extension output is recorded only. |
 
-Two more role keys exist:
+### Empty roles
 
-- `setting_sources`: `claude` only. Passed to `--setting-sources`; empty by default.
-- `script`: `fake` only.
+These behaviors apply to preset jobs. A known role omitted from the file is empty even if the job supplies metadata for it.
+
+| Empty assignment | Result |
+|---|---|
+| Orchestrator | Internal coordination (`engine`). |
+| Researcher or extension | Skip it. An extension explicitly named in the preset still needs its job declaration. |
+| Builder | Use the supplied or carried UTF-8 artifact as v1. Block with `blocked: builder not assigned` if there is no readable artifact, or later if another build is needed. |
+| Accuracy or cold slot, including repeats | Skip it. In a dispatched round log `not run` and list it in `not_run`. All remaining assigned reviewers run. |
+| All primary and repeated reviewer slots | `blocked: no reviewer assigned`. The `_2` pair does not meet this prerequisite. When both `_2` seats are assigned, the message names the missing primary lines and explains that the double-check pair runs only alongside primary reviewers. |
+| Double-check pair | Skip while inactive. If active, either missing member escalates at review dispatch. |
+| Judge | `blocked: judge not assigned`. |
+| QA/QC | An empty or omitted `qa_qc` line takes the run directly from the last milestone agreement to `finish`. |
+| Auditor | Internal recorded-event fallback audit (`engine-audit`). |
+| Source checker | No automatic check is available. A decision that requires one issues up. |
+
+Assignment checks validate vendor models and efforts, then test judge, builder/artifact and primary review availability in that order. An initial assignment block is persisted before any seat call. Empty slots by themselves are valid preset syntax.
+
+### Claude tool seats and source checking
+
+Only built-in accuracy/cold reviewer slots, the `_2` pair and `source_checker` can use the Claude tool route. Tests can use `fake`. `tools` accepts only the exact names `Read`, `Glob` and `Grep`. Any other tool raises `PreflightError` before dispatch. `read_dirs` is a list of nonempty directory path strings, resolved against the config directory and passed to Claude as `--add-dir`. Nonempty `read_dirs` requires a tool route. These arguments grant CLI context and restrict tool names. They do not establish an OS read boundary. Give a cold seat access only to its permitted material.
+
+`ultracode: true`, or the Claude preset effort `ultracode`, adds the `ultracode` prompt prefix, omits `--effort` and defaults to `Read`, `Glob` and `Grep`. The seat conducts the review directly. An explicit `tools` list replaces the default. The adapter sends the selected tools in both `--tools` and `--allowedTools`, keeps `--strict-mcp-config`, and uses the configured `setting_sources`. Ordinary Claude seats default to empty tools and setting sources. For a tool call, read `.seatlog.json` for actual reported turns and model usage. `process.md` labels this route `ultracode unconfirmed`. A correct review still goes through its gate to the judge.
+
+A Claude `source_checker` needs at least one allowed tool to count as available. A Codex checker uses its native read-only sandbox without the Claude `tools` keys. A fake checker supplies test observations. Source checks are dispatched on a decision route, outside the scheduled reviewer set.
+
+## What a run does
+
+1. **Preflight.** Check the saved agent CLI selection, then record the resolved assignments. For a follow-on, read the predecessor and check reassignment. Check for assignment blocks, collect user grants, reject job-config grants, validate tool routes, check assigned profiles, resolve Claude/Codex executables as applications and run required login commands. `--preflight-only` ends here and writes the digest and engine-generated audit.
+2. **Research and plan.** An assigned researcher and `before_plan` extensions receive the brief. The engine writes `plan.md` from the brief, functions, milestones, roles and research. The judge must agree at `plan_approval`.
+3. **Build and review.** Build extensions receive the plan. The builder returns the complete artifact and change note, optionally followed by decisions. An empty builder can supply the first version as described above. The engine routes builder decisions before dispatching reviewers. Assigned accuracy and cold reviewers run in parallel, plus the active optional pair. Each cold prompt contains the spec and current artifact as task evidence. Only a full validated set with unique issue IDs reaches the judge. Review-stage extensions run separately.
+4. **Verdict and milestone.** The judge assesses plan, process, output and reviews, decides every finding and lists concrete edits by driving item ID. A nonempty `seat_rulings` list takes effect first. Otherwise the engine routes the verdict's `decisions`. `improvement_necessary: "no"` leaves the loop. `"yes"` starts a revision from the work list unless capped. `stopped_by_cap` is set when the token threshold stops a round or the last permitted round still calls for improvement. A preset or follow-on job reaching its token cap before its first review with no version yet escalates. Each milestone requires its own `milestone_m<k>` agreement.
+5. **QA/QC (optional).** When assigned, QA returns one pass or fail per planned function. A pass needs a nonempty verbatim passage of the final artifact, compared after whitespace normalization. On failure the judge must agree to `qa_failure_handling` before one bounded fix. The builder changes failed functions only. All assigned accuracy reviewers review it, including the active `_2` accuracy member. Without an accuracy reviewer the fix escalates. The judge can accept only if every fix review approves or raises only minor issues. On acceptance QA runs once more. A refused fix or second failure escalates. When configured, QC is still a gate in 1.2.0; an advisory mode is not built yet.
+6. **Finish and audit.** Every completed artifact run requires a separate `finish` agreement. With QC assigned, the judge receives the final artifact and passing QA result. Without QC, the judge receives the final artifact and the same notice recorded once in `process.md` and in the fallback audit: `no QC role configured (qa_qc is optional): QA/QC stage not run`. The engine writes `audit_digest.json` and `AUDIT.md` on its final audit path, including handled escalations and preflight failures inside `Engine.run`. Several CLI-level refusals occur before this path.
+
+Reviews, ordinary verdicts, agreements, QC, fix-acceptance replies and source checks have at most three attempts each. A reviewer with a configured replacement can make three primary attempts plus three replacement attempts. A valid disagreement is a decision. The engine stores it and stops at the required gate. A malformed builder or verdict decision record also escalates directly.
+
+### Schema-shaped replies
+
+With `structured_output: true`, supported calls request a shape from `schemas.py`. Codex gets `--output-schema <absolute .schema.json path>`. Claude gets the compact schema itself via `--json-schema`. This applies to review, verdict, agreement, QA, QA-fix acceptance and source-check replies. Builder, researcher, consultation, extension and audit replies use their text protocols.
+
+For a Claude JSON envelope the reader first takes an object-valued `structured_output`, then a string `result`. A fake seat uses the same reader. Codex reads the final message from its output file. `gates.py` still extracts and validates the structured reply in context. A correctly shaped verdict can fail for uncovered issues and a correctly shaped QA pass can fail for missing quoted evidence. `structured_output: false` disables the vendor flags and preserves validation.
+
+### Decisions and the `decision` CLI
+
+A seat decides within delegated authority after checking the stated intent and evidence. An important decision needs a located source and a practical test or a reason the test is infeasible. A tool-less seat uses memory to name the source check for someone who can do it. Missing a necessary issue-up and raising an unnecessary one are both defects.
+
+A builder appends an optional JSON array in a `<<<DECISIONS` / `DECISIONS>>>` block after its `<<<CHANGES` / `CHANGES>>>` block. A judge uses the verdict's `decisions` array. For hand conduction, put **one object** in the input file. All fields shown below are required at the decision level.
+
+```json
+{
+  "id": "D-reader-1",
+  "by": "accuracy_reviewer",
+  "matter": "Use the approved definition from the specification.",
+  "could_issue_up": true,
+  "authority": "inside",
+  "intent": "Apply the approved definition.",
+  "importance": "low",
+  "material_uncertainty": false,
+  "checks": [
+    {"kind": "source", "what": "Read the approved definition", "where": "spec.md, Definitions", "result": "The definition is explicit."}
+  ],
+  "test_infeasible_reason": "",
+  "route": "proceed",
+  "reason": "The source settles the choice."
+}
+```
+
+`id` uses `D-<seat>-<n>`. `authority` is `inside` or `outside`, `importance` is `low` or `high`, and the requested `route` is `proceed` or `issue_up`. Both flags are booleans. Text is required for `by`, `matter` and `reason`. `intent` and `test_infeasible_reason` may be empty. `checks` is an array of objects with `kind` (`source`, `test`, `memory`) and nonempty `what`. A source or test needs nonempty `where`. Memory may omit its location. The gate accepts an optional text `result`. Vendor-shaped checks include `where` and `result`.
+
+Code routes outside authority, material uncertainty, empty intent or no checks directly to `issue_up`. Memory alone, or insufficient evidence for a high-importance decision, routes to `source_check` if a checker is available, otherwise `issue_up`. Remaining evidenced choices proceed. `could_issue_up` is recorded and does not change the result. A checker returns matching `id`, boolean `confirmed`, `checks` and `reason`. Confirmation requires a located source and sufficient combined evidence. Failure to confirm or to produce a valid check issues up.
+
+The record contains the original `route`, the effective `code_route`, `why` and `defect`. A direct `proceed` → `issue_up` mismatch is `missed issue-up`. A direct `issue_up` → `proceed` mismatch is `unnecessary issue-up`. The engine follows the code route. For an initial `source_check` it retains `initial_code_route` and the valid check, records the final disposition and does not recalculate the mismatch label. A final issue-up stops the job for the PM/conductor, who decides or brings the matter to the user.
+
+```text
+python -m tikitaka decision --run path/to/hand-run --record path/to/decision.json --can-check
+```
+
+The hand command locks the run directory, validates one record, appends `decisions.json` and `process.md`, and appends `issue_ups.json` on `issue_up`. It prints the route, defect and reason. `--can-check` tells the router the hand conductor has a checker. It does not launch one.
+
+| `decision` exit | Conductor action |
+|---|---|
+| `0` | Proceed on the recorded evidence. |
+| `2` | Correct the unreadable or invalid decision record. |
+| `3` | Stop the job and settle the issue or take it to the user. |
+| `4` | Obtain the named source check and submit the evidenced disposition. |
+
+The hand conductor handles the stop or source-check handoff and includes the records in the hand audit. This command does not write `ESCALATION.md`, regenerate an audit or change a running job.
+
+### Seat suitability and follow-on runs
+
+At **run-wide round 10 or later**, a judge may return:
+
+```json
+"seat_rulings": [
+  {"seat": "rev1", "role": "accuracy_reviewer", "unsuitable": true, "reason": "The same source was misread after correction."}
+]
+```
+
+Use `[]` for no ruling. A ruling before ten, an unknown seat/role combination, a flag other than `true` or an empty reason invalidates the verdict. The run-wide count spans milestones. On an accepted ruling the engine saves the verdict, records each ruling and issue-up, pauses the named seats and makes no more seat calls. The user reassigns or ends the job.
+
+**Can the engine take outside input between rounds? No.** `user_channel` has no operating branch. A blocked or escalated engine job has ended. To act on the conductor's decision, amended assignment or new evidence, start a follow-on with the current job input.
+
+```text
+python -m tikitaka run --config amended-job.json --follow-on path/to/earlier-run --run-dir path/to/new-run
+```
+
+The destination must be fresh and separate, including no ancestor/descendant overlap. The predecessor must be unlocked and have `audit_digest.json` or `ESCALATION.md`. It need not have escalated. The reader takes the highest numbered artifact, checks its version against the digest when present, and reads the latest numerically ordered milestone verdict's improvements, with the digest verdict as fallback. QA-fix acceptance is not a work list.
+
+`follow_on.json` identifies the predecessor, status and reason, artifact path/version, work list, issue-ups, rulings and decision count. The actual prior decisions are included in the new `plan.md`. The first builder gets the carried artifact and work list. If an artifact has no work list, the instruction limits revisions to the follow-on reason. Without a builder, the carried UTF-8 snapshot can be installed as v1 with its original newlines. A prior block before any artifact can also be followed once assignments are sufficient. The new run starts its own version and round counts and obtains fresh agreements.
+
+A ruled seat's old `(cli, model, profile path or profile)` identity is refused for the same role in either the new primary or replacement assignment. For `fake` the script identifies the target. Changing alias or effort alone has no effect on this check. It reads the immediate predecessor's `seat_rulings.json` and resolved roles. The predecessor is opened for reading only.
 
 ## User overrides and double-check settings
 
-### Where they live
+The settings root defaults to `~/.maxagent/tikitaka`. Session and project JSON files are outside the hub and run directories.
 
-User-owned settings live outside the hub and outside run directories.
-
-The settings root is `$TIKITAKA_SETTINGS_ROOT`. If that variable is not set, it is `~/.maxagent/tikitaka`.
-
-| File | Scope |
+| Source | Scope |
 |---|---|
-| `<settings root>/sessions/<session id>.json` | Session. Read only when the job has **no** project and `--session` is given. |
-| `<settings root>/projects/<slug>.json` | Project. Read when the job has a project that is not completed. |
+| `--override role=ENV1,ENV2` | This run. Logged with the session ID. |
+| `<settings root>/projects/<slug>.json` | Runs for that project until completion. |
+| `<settings root>/sessions/<id>.json` | Runs using that session ID with no project, while the setting is present. |
 
-Each file may hold:
+For example, a user-owned settings file may contain:
 
 ```json
-{"overrides": [{"roles": ["builder"], "access": ["GH_TOKEN"], "reason": "push the branch"}],
- "double_check": {"enabled": true}}
+{
+  "overrides": [{"roles": ["builder"], "access": ["GH_TOKEN"], "reason": "User-authorized branch work"}],
+  "double_check": {"enabled": true}
+}
 ```
 
-Project and session files take only `{"enabled": true|false}` for `double_check`; `duration` and `start_round` are ignored there.
+Grant only variables the role needs. The engine selects active grants at preflight and applies that selection when constructing each worker environment. The run's `overrides.json` records accepted grants with scope and source, and rejected job-config entries. A relayed prompt or run-directory record cannot supply a grant.
 
-**Completed project.** A project is completed when its settings file has `"completed": true` (set by `clear-project-overrides`). For overrides only, the engine also treats a project as completed when the hub's `00.ABOUT/PROJECT_INDEX.md` lists its display name (from `00.ABOUT/PROJECT_REGISTRY.json`) as `completed`. The double-check check uses the settings file only, so an index-completed project still applies its project `double_check` setting.
-
-### Override sources and lifetimes
-
-Overrides are accepted from three sources only, all user-owned:
-
-| Source | How long it lasts |
-|---|---|
-| `--override role=ENV1,ENV2` | This run only. It is recorded with the session id. |
-| `projects/<slug>.json` `overrides` | Every run of that project until the project is completed (see [Completed project](#where-they-live)). |
-| `sessions/<id>.json` `overrides` | Every run started with that `--session` id and no project, for as long as the file holds them. |
-
-Agent-written sources are never read as override sources. Agent-written sources are the job config, the run directory and relayed prompts.
-
-`overrides.json` in the run directory lists every override, accepted or rejected, with its scope and source.
+`python -m tikitaka clear-project-overrides SLUG` removes `overrides` and `double_check` from the project settings, sets `"completed": true`, prints `cleared overrides for project SLUG` and exits 0. The hub's project-complete procedure calls it. For access grants the engine also recognizes a completed display name in `00.ABOUT/PROJECT_INDEX.md` through `00.ABOUT/PROJECT_REGISTRY.json`. The double-check lookup uses the settings-file completion test only.
 
 ### Double-check
 
-Double-check adds `accuracy_reviewer_2` and `cold_reviewer_2` to each review round. During a QA bounded fix, it adds `accuracy_reviewer_2` to the fix review. If double-check is active but either role is missing, the run escalates.
+Double-check adds `accuracy_reviewer_2` and `cold_reviewer_2` to the ordinary review set. The bounded fix uses its accuracy member. Both assignments must exist when double-check is active. The engine picks the first applicable setting:
 
-The engine uses the first source in this list that applies:
+1. `double_check` in an uncompleted project's settings file.
+2. `double_check` in a non-project job's session settings file.
+3. A user-supplied job-config block under `--config-from-user`.
 
-1. **Project file** `double_check`, if the job has a project that is not completed by the settings-file test (see [Completed project](#where-they-live)). `{"enabled": true}` makes double-check active for every round of every run of that project, until `clear-project-overrides` removes it. `{"enabled": false}` turns it off even if the job config enables it.
-2. **Session file** `double_check`, if the job has no project and `--session` is given. It applies to every round of runs with that session id, as long as the file holds it.
-3. **Job config** `double_check`. It is honoured only with `--config-from-user`. Otherwise it is ignored, and `process.md` logs that it was ignored. Use this form:
-   ```json
-   "double_check": {"enabled": true, "duration": {"type": "iterations", "n": 2}, "start_round": 1}
-   ```
-   - `duration.type` accepts only `iterations`.
-   - `duration.n` must be ≥ 1.
-   - When `enabled` is true, `duration` is required in practice: validation accepts its absence, but the run then fails with an uncaught `KeyError` when the first review set is assembled (traceback, exit 1).
-   - Double-check is active for run-wide rounds `start_round` through `start_round + n - 1`.
-   - `start_round` defaults to 1.
-   - Run-wide rounds count across all milestones.
+An explicit project/session `{"enabled": false}` overrides an enabled job block. These settings use `enabled` only. Their `duration` and `start_round` are ignored. For the job block use:
 
-The state used in each round is written to `double_check.json`.
+```json
+"double_check": {"enabled": true, "duration": {"type": "iterations", "n": 2}, "start_round": 1}
+```
+
+Type must be `iterations` and `n` positive. Include `duration` when enabled. If omitted, config validation can pass and review dispatch raises an uncaught `KeyError`. `start_round` defaults to 1. The inclusive interval ends at `start_round + n - 1`, counting across milestones. The engine consults double-check settings at review dispatch and overwrites `double_check.json` with the latest state. This settings lookup does not provide a channel for new work, evidence or assignments between rounds.
 
 ## Run directory
 
-| Path | Contents |
+| Path | Contents and timing |
 |---|---|
-| `run.lock` | Present only while the run is running. It holds the runner's process id. The engine does not detect stale locks. If a run crashed or was killed, `run.lock` remains; check that the pid it holds is no longer running, then delete the file by hand. |
-| `process.md` | The process record. The code appends a timestamped line for every event: calls, gate passes and rejections, cut-offs, overrides, stops and escalation. |
-| `plan.md` | The plan. |
-| `overrides.json` | Accepted overrides, with scope and source, and rejected overrides. |
-| `double_check.json` | The double-check state for the latest round. It is overwritten each round. |
-| `tokens.json` | Tokens per call: role, seat, milestone, round, tokens and usage. |
-| `cutoffs.json` | Every cut-off, with its role, seat, trigger and reason. Written only if a cut-off happened. |
-| `calls/` | Raw seat I/O. Each call's base name is `<tag>_<seat>`, and each file's extension is applied with `Path.with_suffix`, which replaces whatever follows the last dot in that base name. So for a seat alias that contains a dot, the part after its last dot is dropped: calls for seat `rev2.judge` produce files ending `_rev2.md`, `_rev2.prompt.md` and so on, not `_rev2.judge.md`. For each completed call: <ul><li>`.prompt.md`: the prompt sent;</li><li>`.md`: the output text;</li><li>`.stdout.txt`: raw standard output;</li><li>`.err`: standard error;</li><li>`.events.jsonl`: the event stream, codex only.</li></ul> If `cutoff_seconds` fires, only the `.prompt.md` file is guaranteed; the `.md`, `.stdout.txt`, `.err` and `.events.jsonl` files are not written (a codex seat may still have written its own `.md` output). |
-| `artifacts/v<N>_<artifact_name>` | Each artifact version. |
-| `artifacts/v<N>.changes.md` | The builder's change note for each version. |
-| `reviews/<milestone>_r<round>_<role>_<seat>.json` | Gate-validated reviews. QA bounded-fix reviews are also saved as `reviews/qafix_<role>_<seat>.json`. |
-| `verdicts/<milestone>_r<round>_judge.json` | Judge verdicts. |
-| `verdicts/qafix_judge.json` | The judge's decision on the bounded fix. |
-| `agreements/<key>_seq<N>.json` | Judge agreements for the gates `plan_approval`, `milestone_m<k>`, `qa_failure_handling` and `finish`. |
-| `consultations/` | Judge consultations, if any, as `<n>.json`. |
-| `extensions/<stage>_<role>.json` | Extension role outputs, with `hands_off_to`. |
-| `qa.json` | The first QA/QC result. If a bounded fix is made and the rerun passes, this file is overwritten with the rerun result. If the rerun fails, it keeps the first result. |
-| `qa_rerun.json` | The QA/QC result after a bounded fix, pass or fail. Present only when a bounded fix was made. |
-| `ESCALATION.md` | Written only when the run escalates. It states the failure and the decision needed. |
-| `audit_digest.json` | A machine digest of the run: status, final version, verdicts, rejected and unfixable items, replacements, cut-offs, tokens, process record and file list. |
-| `AUDIT.md` | The human-readable audit. The auditor seat writes it. If that seat is `internal`, fails or returns nothing, the engine writes a fallback audit. |
+| `run.lock` | Runner PID while the lock is held. A crash can leave a stale lock. |
+| `plan.md`, `process.md` | Plan and code-appended timestamped events, including the CLI selection guard result, calls, gates, retries, decisions, skips, replacements, cutoffs and escalations when they occur. |
+| `roles_resolved.json` | Resolved primary assignments and configured replacements, model/effort, profile or script, tool settings and source. `preset_report` includes line rows, empty and explicitly skipped slots, and ignored filenames. Internal fallback entries are marked. |
+| `overrides.json`, `double_check.json` | Accepted/rejected grants and the latest double-check state. |
+| `tokens.json`, `cutoffs.json` | Tokens and available usage per call with role, seat, milestone and round. Cutoffs carry trigger and reason. `cutoffs.json` is written on first cutoff. |
+| `calls/<tag>_<seat>.*` | Raw call files described below. |
+| `artifacts/v<N>_<artifact_name>`, `artifacts/v<N>.changes.md` | Artifact versions and separate change notes, including the origin of a supplied v1. |
+| `reviews/m<k>_r<r>_<role>_<seat>.json` | Individual validated reviews. Fix reviews also have `reviews/qafix_<role>_<seat>.json`. |
+| `reviews/m<k>_r<r>_review_set.json` | Written for preset rounds and rounds with repeated reviewers. `ran` lists scheduled reviewers, `not_run` the empty primary/repeated slots. A valid review file for each required slot and the verdict establish delivery. The set file can exist before an incomplete-set stop. |
+| `verdicts/m<k>_r<r>_judge.json`, `verdicts/qafix_judge.json` | Validated milestone verdicts and separate bounded-fix acceptance. |
+| `agreements/<key>_seq<N>.json` | `plan_approval`, `milestone_m<k>`, `qa_failure_handling` on a QA failure, and `finish`. Each stores the proposal and the judge's answer. |
+| `consultations/<n>.json`, `extensions/<stage>_<role>.json` | Judge consultations and extension outputs. The extension filename is reused when the same stage/role runs again. |
+| `qa.json`, `qa_rerun.json` | When QA runs, the first QA result and any validated bounded-fix rerun. A passing rerun also replaces `qa.json`. On a failing rerun `qa.json` retains the original. |
+| `decisions.json`, `issue_ups.json`, `seat_rulings.json` | Decision records with routes/checks/defects, escalations including operational blocks, and validated suitability rulings. Initialized as lists by `RunLog`. |
+| `follow_on.json` | Predecessor and carried-state manifest after a successful predecessor read. |
+| `ESCALATION.md` | Failure, reference to attempts and decision needed on an engine issue-up or CLI preset block. |
+| `audit_digest.json` | Status, final version, cap state, verdicts, rejected and unfixable items, replacements, cutoffs, tokens, process, file list, decisions, issue-ups, rulings and counts. Includes `"qa": "not configured"` when the job has no QC role. Compiled before the optional auditor call. |
+| `AUDIT.md` | Human audit from the auditor or the engine fallback from recorded events. A stop can suppress the auditor seat. |
+
+Most call paths use `Path.with_suffix`. For a dotted alias such as `rev2.judge`, the last dotted part is replaced, so the output ends in `_rev2.md` and the argv record in `_rev2.argv.json`. Use undotted aliases to retain the full alias in these paths. The tool-seat log appends its suffix to the full base instead.
+
+| Call suffix | Contents |
+|---|---|
+| `.prompt.md`, `.argv.json` | Prompt and actual argv saved separately before subprocess launch after argv checks. The prompt goes on stdin. For a fake structured call the invocation record is an object with `argv` and schema title. |
+| `.schema.json` | Schema file passed to Codex on a shaped call. Claude carries the JSON inline in argv. |
+| `.md`, `.stdout.txt`, `.err` | Final text, raw stdout and stderr after a completed process. |
+| `.events.jsonl` | Codex stdout event stream used for token accounting. |
+| `.seatlog.json` | Tool-route argv, integer `num_turns` if available, model names with reported `outputTokens`, overall output tokens, and optional origin kind and total cost. Missing metrics remain empty or null. Written even on a tool-call timeout once the launch try/finally has been entered. |
+
+On a user timeout the prompt and argv have already been written. A Codex schema file can also exist. The regular post-process output and event files are not guaranteed. Codex may have written its own final-message file.
 
 ## Statuses and exit codes
 
-| Status | Exit code | Meaning |
+| `run` result | Exit | Meaning |
 |---|---|---|
-| `finished` | 0 | All gates passed and QA/QC passed. The final version is the last `artifacts/v<N>_…` file. |
-| `escalated` | 3 | The engine could not proceed without a human decision. See `ESCALATION.md`. Causes include: <ul><li>a gate with no valid judge agreement;</li><li>an incomplete review set;</li><li>no valid verdict;</li><li>the builder returned no complete artifact;</li><li>QA/QC failed after the bounded fix.</li></ul> |
-| `preflight_failed` | 1 | A tool-setup check failed. See `process.md`. The CLI and login checks run in the Preflight step; the sandbox check and the 8000-character command-line check run when a seat is called, not in the Preflight step, so `preflight_failed` can occur mid-run after artifacts exist. Causes include: <ul><li>a CLI not found as an application;</li><li>an expired login;</li><li>a disallowed sandbox;</li><li>the seat command line (executable, flags, model, effort, `setting_sources` path and, for codex, the output file path) exceeds 8000 characters; prompts go on stdin and never count.</li></ul> |
+| `preflight_ok` | `0` | `--preflight-only` completed the setup checks. The run directory contains the resolved roles, process record, digest and engine-generated audit. |
+| `finished` | `0` | The judge agreed at all required gates, and QA passed if configured. The last adopted artifact is the deliverable. |
+| `escalated` | `3` | The job needs a conductor decision. Examples include an assignment block, code-routed issue-up, unsuitable seat, incomplete review set, missing agreement, invalid verdict after retries, incomplete build or failed bounded fix. Inspect `issue_ups.json`, `ESCALATION.md` and `process.md` when present. |
+| `preflight_failed` | `1` | An engine setup/launch check failed. A CLI selection failure stops all seat calls, including the auditor. Other examples include an extra login check, CLI resolution, disallowed tool or sandbox, or argv longer than 8,000 characters. Some checks run at seat invocation, after artifacts may exist. A failed auditor launch can instead leave the prior status and produce a fallback audit. |
 
-Two failures happen before a run starts and are not statuses: an invalid job config raises `ConfigError`, and an existing `run.lock` raises `PreflightError` ("another runner holds …"). Both are uncaught, so Python prints a traceback and exits 1, and no run directory records are written. `clear-project-overrides` exits 0.
+An ordinary invalid config, such as a missing mandatory direct role, missing `spec` or duplicate direct role alias, raises an uncaught error before engine startup (traceback, exit 1). An existing run lock also raises an uncaught preflight error. A rejected **preset** has its own CLI block-and-record path with exit 3 and no engine audit. An unsafe follow-on destination can return 3 before an engine audit or escalation file can be written. A bad predecessor detected inside engine preflight is recorded in the fresh destination.
 
 ## Cut-off prevention rule
 
-Seats run with **no timeout by default**. A seat is cut off only if the user has set `cutoff_seconds` on that role. That is an explicit request, and it is logged with the trigger `user request`.
+Calls have no timeout by default. An authorized `cutoff_seconds` marks that call incomplete, logs `user request` and never admits a partial review. Claude gets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`. If stderr reports the harness stopping background tasks, the engine records `situation (runner)`.
 
-The engine also sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` so that the Claude harness never kills background work. If the harness still reports that it stopped background tasks, the cut-off is logged with the trigger `situation (runner)`.
-
-A cut-off is handled like this:
-
-1. It is written to `cutoffs.json` and `process.md`. Exception: a replacement reviewer's cut-off is logged in `process.md` as a review rejection but is not added to `cutoffs.json` in this version.
-2. The output is marked incomplete.
-3. What happens next depends on the output:
-   - An incomplete build escalates the run.
-   - An incomplete review, from a primary or replacement seat, is rejected and never passed to the judge as a full review; the seat is called again within its 3 attempts.
-   - An incomplete judge verdict or agreement is rejected and the judge is called again within its 3 attempts.
-
-   This version does not check the incomplete flag on QA/QC results or on the judge's bounded-fix acceptance; those are validated on content only.
+Cutoffs are logged in `process.md` and `cutoffs.json`, including replacement reviewers. An incomplete builder artifact escalates. Structured reply handling rejects incomplete or nonzero-exit reviews, verdicts, agreements, QA results, bounded-fix acceptances and source checks. A cutoff uses one of the applicable attempts. Free-text roles such as researcher, extension, consultation and auditor do not have this structured-reply gate.
 
 ## Live-access rule for workers
 
-The worker environment is filtered by variable name; credentials under names that match the patterns below are removed.
+Each launched seat gets a fresh subprocess, a temporary working directory and its prompt on stdin. The environment filter removes, case-insensitively:
 
-Every seat call runs:
-
-- as a fresh subprocess;
-- in an empty temporary working directory;
-- with the prompt on standard input, never on the command line.
-
-The worker's environment is scrubbed. These variables are removed:
-
-- any variable whose name contains `TOKEN`, `SECRET`, `KEY`, `PASSWORD`, `OAUTH` or `CREDENTIAL`, ignoring case;
-- any variable whose name starts with `CLAUDE_CODE_`, `CLAUDECODE`, `ANTHROPIC_`, `GOOGLE_`, `GCLOUD`, `CLOUDSDK_`, `OPENAI_`, `GH_`, `GITHUB_`, `AZURE_`, `AWS_` or `GWS`;
+- Names containing `TOKEN`, `SECRET`, `KEY`, `PASSWORD`, `OAUTH` or `CREDENTIAL`.
+- Names beginning `CLAUDE_CODE_`, `CLAUDECODE`, `ANTHROPIC_`, `GOOGLE_`, `GCLOUD`, `CLOUDSDK_`, `OPENAI_`, `GH_`, `GITHUB_`, `AZURE_`, `AWS_` or `GWS`.
 - `CLAUDE_CONFIG_DIR` and `CODEX_HOME`.
 
-A variable whose name matches none of these patterns passes through unfiltered.
+Other variable names pass through. A user grant can pass a named filtered variable to a named role. After filtering, the adapter sets the resolved profile variable when supplied and always sets Claude's background-wait variable. A replacement uses its role's grants. The assigned-role profile check does not automatically resolve the nested replacement's `profile` into the adapter's `_profile_path`.
 
-A scrubbed variable reaches a worker only when an active user override names that worker's role and lists the variable in `access`. Two exceptions are set by the seat adapter after the scrub: the seat's checked profile folder (`CLAUDE_CONFIG_DIR` for claude, `CODEX_HOME` for codex), and `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` for claude always. A replacement seat gets the same access as the role it replaces.
-
-Overrides come only from user-owned sources:
-
-- the `--override` flag;
-- the session and project settings files.
-
-Agent-written sources are never used.
-
-Seats are also isolated from local configuration:
-
-- Claude seats run with no tools, no MCP servers (`--strict-mcp-config`) and no user settings, unless the role sets `setting_sources`.
-- Codex seats run with `--ignore-user-config` and an explicit sandbox.
+Claude uses `--no-session-persistence`, `--strict-mcp-config`, explicit tool selection and empty setting sources unless configured otherwise. Codex uses `--ignore-user-config` and an explicit sandbox. The 8,000-character argv guard includes executable, flags, model, effort, output paths, directories and any inline schema. Prompt length does not count.

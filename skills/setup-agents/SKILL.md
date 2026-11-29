@@ -1,6 +1,7 @@
 ---
 name: setup-agents
 description: Set up optional agent CLIs for Max Agent System. Use for first installation, missing agent commands, choosing one or several agents, or opting out of multi-agent execution. Begin with the current assistant asking the user to choose; never infer a selection.
+disable-model-invocation: true
 ---
 
 # Agent and CLI onboarding
@@ -17,7 +18,7 @@ is optional; the current chat app does not prove that its CLI exists.
    Codex, Claude Code, GitHub Copilot CLI, Gemini CLI, and OpenCode. No default
    selection. None is exclusive, keeps single-agent work available, and disables
    the bundled multi-agent runner. OpenCode is currently solo-only in this system;
-   Gemini's existing conductor adapter is experimental. Microsoft 365 Copilot is
+   only Codex and Claude Code have agent seat adapters. Microsoft 365 Copilot is
    not GitHub Copilot CLI and has no CLI installation route in this helper.
 2. If this is an extracted release with no hub, explain the destination and use
    `Install-MaxAgentSystem.ps1` to create it. Do not assume the release folder is
@@ -42,8 +43,8 @@ is optional; the current chat app does not prove that its CLI exists.
 6. Keep the machine-local selection record. A single CLI is a valid choice, but a
    conductor job may require other CLIs. Its configured roles must use selected
    providers that the engine supports; do not automatically rewrite roles/models.
-   The default job uses Codex + GitHub Copilot CLI + Claude Code. Claude-only and
-   OpenCode-only selections cannot run that job. Run previews only when permitted
+   A job's agent roles must use selected providers that have a seat adapter (Codex or Claude
+   Code); other CLIs pass the job parser but cannot run. When the selection guard is installed, the engine refuses a run whose roles use an unselected provider. Run previews only when permitted
    by the selection guard, and obtain ordinary job authorization before any paid
    or file-changing multi-agent execution.
 

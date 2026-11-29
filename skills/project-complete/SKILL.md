@@ -1,6 +1,7 @@
 ---
 name: project-complete
 description: "Formally sign off a project and trigger wiki knowledge extraction. Use this skill whenever the user says 'project complete', 'sign off project', 'close project', 'finish project', 'project done', 'wrap up project', 'move to final', 'deliverables are done', 'archive this project', 'project finished', 'done with project', or any indication that a project has reached completion and deliverables should move to its 30.OUTPUT folder. This is the formal ceremony that triggers wiki knowledge extraction from the project's 10.INPUT and RAM. Work that will keep running on a cycle is not closed here — that is the operationalize skill. Always use this skill for project closure — do not close a project or update PROJECT_INDEX status to completed without running this ceremony first."
+disable-model-invocation: true
 ---
 
 # Project Completion Ceremony
@@ -9,7 +10,7 @@ This skill formalizes the closure of a project and triggers knowledge extraction
 
 ## Model Recommendation
 
-This ceremony is procedural — it follows a fixed sequence of file reads, folder checks, and structured writes. It does not require deep reasoning or complex synthesis. **Use the latest Sonnet model** when delegating this to a subagent. Opus is unnecessary here and costs more for no benefit. If running in the current session rather than as a subagent, this note serves as a record of the user's preference.
+This ceremony is procedural — it follows a fixed sequence of file reads, folder checks, and structured writes. It does not require deep reasoning or complex synthesis. **Use the latest smaller, faster model from your preset** when delegating this to a subagent. A larger model is unnecessary here and costs more for no benefit. If running in the current session rather than as a subagent, this note serves as a record of the user's preference.
 
 ## Why This Exists
 
@@ -102,7 +103,7 @@ Resolve `artifact_prefix` from the existing RAM or adopted naming convention; fo
 - If the user accepts the gaps → note them in the final RAM and proceed.
 ### Step 2.5 - Load/Unload & Archive
 
-Before wiki extraction, offer to publish the finished work to its OneDrive domain through `cloud-sync` (engine: `skills/cloud-sync/scripts/sync_project.ps1`). Copy only within the user's confirmed publication scope; existing in-session authorization covers that scope.
+Before wiki extraction, offer to publish the finished work to its OneDrive domain through `cloud-sync` (engine: the `cloud-sync` skill's bundled `scripts/sync_project.ps1`; the skill ships with the `in-sync` plugin and lives under `skills/cloud-sync/` in the hub). Copy only within the user's confirmed publication scope; existing in-session authorization covers that scope.
 
 1. Confirm the project identity and that finals are in `01.PROJECT/{folder_name}/30.OUTPUT/`.
 2. Resolve the owning OneDrive domain from the local `CHARTER.md` domain map when present and the cloud-sync domain map. Settle a new destination or collision before copying. Both workspaces must have `01.PROJECT/`.
@@ -193,6 +194,12 @@ Update the project's entry:
 - Status → `completed`
 - Latest RAM path → final (or consolidated) RAM
 - One-line summary → update to reflect completion
+
+Then end the project's tikitaka access overrides and double-check setting (they last until project completion and never carry into another project):
+
+```
+cd orchestrate && python -m tikitaka clear-project-overrides {canonical_slug}
+```
 
 If Step 2.5 included publication, refresh the recipe to `final`, cross-check and stamp it against `30.OUTPUT`, then rerun the cloud-sync dry run and apply with `-Hash` within the same approved scope. This publishes the final RAM and final recipe after closure. Record the resulting `SYNC_REPORT.md` receipt and report any incomplete cloud work separately from project closure.
 

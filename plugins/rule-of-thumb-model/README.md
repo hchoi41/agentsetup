@@ -4,7 +4,7 @@ A Claude Code plugin for spreadsheet models in Excel and Google Sheets that sit 
 Power Query in Excel, Connected Sheets in Google Sheets). It holds one skill of the same name, eleven commands, four
 hooks and a library of model templates.
 
-Version 0.9.0, built 2026-11-26.
+Version 0.10.0, built 2026-11-29.
 
 ## What it does
 
@@ -31,6 +31,10 @@ What the plugin makes an agent do (the procedure in `skills/rule-of-thumb-model/
 
 One script, `scripts/rotm.py`, owns the workbook: the agent writes a JSON model specification and `rotm.py build`
 writes the layout, the cell references, the styles and the check wiring.
+
+For `sheets` and `both`, the audit rejects named ranges because Google Sheets cannot trace precedents and dependents
+through them. Use an explicit reference such as `raw_sales!$A$2:$F$73`. Table names are allowed in every product.
+An `excel` model may keep named ranges.
 
 ## Contents
 

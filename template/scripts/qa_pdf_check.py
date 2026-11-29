@@ -14,7 +14,7 @@ Usage:
 Exit codes: 0 = PASS, 1 = FAIL, 2 = usage/read error.
 Output is one PASS/FAIL verdict line plus one line per check (ASCII only,
 Windows-safe). Visual QA (clipping, overflow, table drift, fonts) is NOT this
-script's job - route it to Max's eyeball or a Sonnet-class subagent per the
+script's job - route it to the user's eyeball or a preset-chosen subagent per the
 lesson.
 """
 import argparse

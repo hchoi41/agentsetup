@@ -88,10 +88,10 @@ Record each item's Notion page URL / ID so the carbon copy is traceable back to 
 
 **B3 — Start the project.** Activate the **`/start-project`** skill to formalize this application as a tracked project. That creates the project folder `01.PROJECT/{project}/` with `10.INPUT/`, `20.PROCESS/` and `30.OUTPUT/`, registers the project, and creates the initial RAM. Name the project after the company + role. The extracted JD is the natural "reference document" for `start-project`'s acceptance-criteria step.
 
-**B4 — Carbon-copy into 20.PROCESS.** Write the extracted JD and context as files **inside the project folder `start-project` just created** (`01.PROJECT/{project}/20.PROCESS/`). These are carbon copies — faithful local reproductions of the Notion source, not summaries. Follow the workspace naming convention `project_content-type_vN_YYYYMMDD`:
+**B4 — Carbon-copy into 20.PROCESS.** Write the extracted JD and context as files **inside the project folder `start-project` just created** (`01.PROJECT/{project}/20.PROCESS/`). These are carbon copies — faithful local reproductions of the Notion source, not summaries. Follow the workspace naming convention `{YYYYMMDD}_{project}_{content_type}_v{N}` — date first, always:
 
-- the JD itself — e.g. `{slug}_jd_v1_{YYYYMMDD}.md`
-- the extracted context — e.g. `{slug}_notion-extract_v1_{YYYYMMDD}.md` (status, deadlines, req ID, contacts, prior analysis, source URLs)
+- the JD itself — e.g. `{YYYYMMDD}_{slug}_jd_v1.md`
+- the extracted context — e.g. `{YYYYMMDD}_{slug}_notion-extract_v1.md` (status, deadlines, req ID, contacts, prior analysis, source URLs)
 
 **B5 — Hand off to Phase 1.** With the JD carbon-copied into the project's `20.PROCESS` folder, proceed to Phase 1 using the **local copy as the source of record**. If the Notion extract already contains prior JD analysis, fold it into the frame — but re-verify it against the JD text; do not trust stale analysis blindly.
 
@@ -534,7 +534,7 @@ When the deliverable includes DOCX/PDF renders with page targets (e.g., KR 3p / 
 
 1. **Converge by construction**: fixed table widths, hard page breaks, autofit disabled. Exact page counts are a build property, not an inspection target — never iterate layout by render-inspect.
 2. **Deterministic in-session checks only** (`D0`): `python scripts/qa_pdf_check.py <file.pdf> --pages N` (page count + text-layer/ATS probe), or a pypdf/pdfinfo one-liner where the script is absent.
-3. **Visual QA** (clipping, overflow, table drift, fonts): one-off render with the user present → the user's 10-second eyeball (default). Batch or unattended → a Sonnet-class subagent, single pass over the render, returning STATUS + pinpointed issues only; page images never enter the main context; 2-round cap, then hand to the user.
+3. **Visual QA** (clipping, overflow, table drift, fonts): one-off render with the user present → the user's 10-second eyeball (default). Batch or unattended → a subagent using a smaller, faster model from your preset, single pass over the render, returning STATUS + pinpointed issues only; page images never enter the main context; 2-round cap, then hand to the user.
 
 Canonical rationale: fleet hub `14.LESSONS_LEARNED/lesson_visual-qa-task-routing_20260723_v1.md`; governance "Rendered-Output QA Protocol" (v2.1).
 

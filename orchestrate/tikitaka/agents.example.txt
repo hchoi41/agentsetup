@@ -1,0 +1,5 @@
+# Example agents table. The real agents.txt lives in the settings root and belongs to the user.
+# agent | cli | profile (for fake, the third field is the seat script path)
+author | codex | codex # example-model-id
+reader | claude | claude # example-model-id
+fixture | fake | fixtures/fake_seat.py # example-model-id

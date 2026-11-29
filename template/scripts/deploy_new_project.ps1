@@ -25,7 +25,7 @@
     Optional canonical slug for the project. Derived from ProjectName if omitted.
 
 .EXAMPLE
-    .\deploy_new_project.ps1 -TargetPath (Join-Path $env:OneDrive "000_thinkfirst\20260401_new_project")
+    .\deploy_new_project.ps1 -TargetPath (Join-Path $env:OneDrive "my_workspace\20260401_new_project")
     .\deploy_new_project.ps1 -TargetPath "D:\Projects\tax_analysis" -ProjectName "Tax Analysis Q2"
 #>
 

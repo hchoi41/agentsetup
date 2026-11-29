@@ -1,0 +1,8 @@
+field,value
+run_id,"""r0011"""
+mode,"""probe_repeat_1_b"""
+substep,"""convert"""
+input_key,"""repeat_1_b"""
+input_summary,"{""currency"":""USD"",""quantity"":""2"",""unit_price"":""350""}"
+substep_input,"{""currency"":""USD"",""quantity"":2,""unit_price"":350}"
+substep_output,700

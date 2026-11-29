@@ -1,12 +1,39 @@
 {
   "name": "agentsetup",
   "description": "Max's Claude Code plugins.",
-  "owner": {"name": "Max"},
+  "owner": {
+    "name": "Max"
+  },
   "plugins": [
     {
       "name": "rule-of-thumb-model",
       "source": "./plugins/rule-of-thumb-model",
       "description": "Spreadsheet models the rule-of-thumb way: agree the column contract, land raw data by SQL (Connected Sheets or Power Query), then model with short formulas (at most 2 nested functions), helper and checker cells and one style dictionary (Arial 8 or 9, grey headers, minimal colour). Commands: contract, build, theme, audit, check, compat, trace, split, lift, diff, document; four hooks."
+    },
+    {
+      "name": "visual-animal",
+      "source": "./plugins/visual-animal",
+      "description": "Skills for understanding things by seeing them. learn-visual-animal explains any source (PR, repo, paper, design doc, video, thread) in the order people follow best and draws it as a self-contained HTML page when asked. drawio-drill-updown builds draw.io diagrams as a stack of sheets, one per abstraction level. untangle-data traces what an Excel or SQL field is built from and where it is used in the scanned definitions."
+    },
+    {
+      "name": "workworkwork",
+      "source": "./plugins/workworkwork",
+      "description": "Skills for starting and closing projects, turning recurring work into a project with a deadline, and turning a project into a recurring operation."
+    },
+    {
+      "name": "in-sync",
+      "source": "./plugins/in-sync",
+      "description": "Skills for publishing project work to OneDrive, carrying a session across chats or devices, and checking that the user and agent understand the same task."
+    },
+    {
+      "name": "agent-setup",
+      "source": "./plugins/agent-setup",
+      "description": "Skills for publishing and installing the agent setup, bringing repository changes back into the local setup, and choosing optional agent CLIs."
+    },
+    {
+      "name": "crystal-clear",
+      "source": "./plugins/crystal-clear",
+      "description": "Skills for giving an output one clear purpose, leading with the conclusion, supporting claims with numbers, and cleaning up lists and nested outlines."
     }
   ]
 }

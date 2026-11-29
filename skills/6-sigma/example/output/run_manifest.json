@@ -1,0 +1,175 @@
+{
+  "definition": {
+    "name": "Order totals",
+    "adapter": "process.py",
+    "condition_fields": [
+      "currency"
+    ],
+    "substeps": [
+      {
+        "name": "parse",
+        "intended_result": "Keep the currency unchanged and convert the quantity and unit price strings to integers with the same numeric values.",
+        "error_criterion": "An output field is missing, extra, of the wrong type, or differs in value from the order.",
+        "format": "md",
+        "snapshots": {
+          "simulate": 4,
+          "actual": 6
+        }
+      },
+      {
+        "name": "convert",
+        "intended_result": "Return the subtotal in US cents. Multiply quantity by unit price, then multiply by 1.00 for USD or 1.20 for EUR, rounding to the nearest cent with halves rounded upward.",
+        "error_criterion": "The output differs from the converted subtotal calculated from the parsed input.",
+        "format": "csv",
+        "snapshots": {
+          "simulate": 16,
+          "actual": 30
+        }
+      },
+      {
+        "name": "charge",
+        "intended_result": "Return the incoming US-cent subtotal plus a service charge of 10 percent of that subtotal. Round the charge to the nearest cent, with halves rounded upward.",
+        "error_criterion": "The amount due differs from the incoming subtotal plus the rounded charge.",
+        "format": "svg",
+        "snapshots": {
+          "simulate": 4,
+          "actual": 6
+        }
+      },
+      {
+        "name": "receipt",
+        "intended_result": "Return a list containing exactly one amount line. The line must read USD followed by a space and the incoming amount due in dollars with two decimal places.",
+        "error_criterion": "The list length differs from one, or the amount line differs in value or format.",
+        "format": "md",
+        "snapshots": {
+          "simulate": 16,
+          "actual": 30
+        }
+      }
+    ],
+    "simulate": {
+      "runs": 200,
+      "seed": 42,
+      "distributions": {
+        "currency": "USD and EUR with equal probability",
+        "quantity": "Discrete uniform integer from 1 through 5, supplied as a string",
+        "unit_price": "Discrete uniform integer from 100 through 2500 minor units, supplied as a string",
+        "dependence": "All three draws are independent"
+      }
+    },
+    "actual": {
+      "dummy_dir": "dummy_inputs",
+      "repeats": 6
+    },
+    "probes": [
+      {
+        "name": "repeat_1",
+        "field": "currency",
+        "suspect": {
+          "currency": "EUR",
+          "quantity": "2",
+          "unit_price": "350"
+        },
+        "control": {
+          "currency": "USD",
+          "quantity": "2",
+          "unit_price": "350"
+        },
+        "repeats": 12,
+        "snapshots": {
+          "parse": 1,
+          "convert": 12,
+          "charge": 1,
+          "receipt": 12
+        }
+      }
+    ]
+  },
+  "definition_sha256": "c90030997011244413b9162919ffa9feeee793fe273c94e9d4e1f427eb22b044",
+  "adapter_sha256": "7aab19da8574920caf308bfa520b577240f45171639a69be0fb1ac9b83980339",
+  "definition_ref": "../test_definition.json",
+  "seed": 42,
+  "seeds": {
+    "simulate": {
+      "process": "42|simulate|process",
+      "sample": "42|simulate|sample"
+    },
+    "actual": {
+      "process": 42
+    },
+    "probe_repeat_1_a": {
+      "process": "42|probe_repeat_1_a|process"
+    },
+    "probe_repeat_1_b": {
+      "process": "42|probe_repeat_1_b|process"
+    }
+  },
+  "selection": "first requested runs per substep per mode",
+  "modes": {
+    "simulate": {
+      "runs": 200,
+      "requested": {
+        "parse": 4,
+        "convert": 16,
+        "charge": 4,
+        "receipt": 16
+      },
+      "saved": {
+        "parse": 4,
+        "convert": 16,
+        "charge": 4,
+        "receipt": 16
+      }
+    },
+    "actual": {
+      "runs": 30,
+      "requested": {
+        "parse": 6,
+        "convert": 30,
+        "charge": 6,
+        "receipt": 30
+      },
+      "saved": {
+        "parse": 6,
+        "convert": 30,
+        "charge": 6,
+        "receipt": 30
+      }
+    },
+    "probe_repeat_1_a": {
+      "runs": 12,
+      "requested": {
+        "parse": 1,
+        "convert": 12,
+        "charge": 1,
+        "receipt": 12
+      },
+      "saved": {
+        "parse": 1,
+        "convert": 12,
+        "charge": 1,
+        "receipt": 12
+      }
+    },
+    "probe_repeat_1_b": {
+      "runs": 12,
+      "requested": {
+        "parse": 1,
+        "convert": 12,
+        "charge": 1,
+        "receipt": 12
+      },
+      "saved": {
+        "parse": 1,
+        "convert": 12,
+        "charge": 1,
+        "receipt": 12
+      }
+    }
+  },
+  "captures": {},
+  "probe_arm_mapping": {
+    "a": "suspect",
+    "b": "control"
+  }
+}

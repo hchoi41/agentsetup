@@ -1,7 +1,6 @@
 {
-  "_about": "Machine-readable payload manifest for the hchoi41/agentsetup repo. Consumed by Publish-AgentSetup.ps1. The roots block below is DOCUMENTATION ONLY - the script's parameters are authoritative and resolve on the publishing machine ($env:OneDrive for AGENTS_SETUP). dest paths are relative to the repo root.",
+  "_about": "Payload manifest for the hchoi41/agentsetup repository, read by Publish-AgentSetup.ps1: each include entry names a source (root/path), its destination in the repository, and whether it is one file or a folder tree. The roots below are documentation; the script's parameters are authoritative.",
   "schema_version": 1,
-  "generated": "2026-11-08",
   "repo": {
     "url": "https://github.com/hchoi41/agentsetup.git",
     "visibility": "public",
@@ -17,116 +16,95 @@
     {
       "src": "STAGED/repo_README.md",
       "dest": "README.md",
-      "mode": "file",
-      "note": "repo root readme; MUST stay in this manifest or the mirror step (step 2, full wipe + repopulate) deletes it on the next publish"
+      "mode": "file"
     },
     {
       "src": "STAGED/repo_gitignore.txt",
       "dest": ".gitignore",
-      "mode": "file",
-      "note": "public repo ignore rules (F3 fix 2026-08-20)"
+      "mode": "file"
     },
     {
       "src": "STAGED/payload_manifest.json",
       "dest": "payload_manifest.json",
-      "mode": "file",
-      "note": "self - the allowlist publishes itself so the public repo documents what it contains (path:hub-exempt in gate)"
+      "mode": "file"
     },
     {
       "src": "STAGED/Publish-AgentSetup.ps1",
       "dest": "Publish-AgentSetup.ps1",
-      "mode": "file",
-      "note": "publisher tooling; no user paths since 2026-08-20b; path:hub-exempt in gate"
+      "mode": "file"
     },
     {
       "src": "STAGED/Get-AgentSetup.ps1",
       "dest": "Get-AgentSetup.ps1",
-      "mode": "file",
-      "note": "consumer installer - README install instructions depend on it; path:hub-exempt in gate"
+      "mode": "file"
     },
     {
       "src": "STAGED/Bootstrap.ps1",
       "dest": "Bootstrap.ps1",
-      "mode": "file",
-      "note": "step-zero one-command installer (O4 resolved 2026-08-20 - Max chose to author it); path:hub-exempt in gate"
-    },
-    {
-      "src": "STAGED/skill_agentsetup-sync",
-      "dest": "skills/agentsetup-sync",
-      "mode": "tree",
-      "note": "the install-procedure skill"
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/AGENTS.md",
       "dest": "template/AGENTS.md",
-      "mode": "file",
-      "note": "Explicit portable template asset; no workspace controls or user content."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/.gitignore",
       "dest": "template/.gitignore",
-      "mode": "file",
-      "note": "Explicit portable template asset; no workspace controls or user content."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/10.OPERATION/OPERATIONS_DASHBOARD.md",
       "dest": "template/10.OPERATION/OPERATIONS_DASHBOARD.md",
-      "mode": "file",
-      "note": "Explicit portable template asset; no workspace controls or user content."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/scripts/check_index_freshness.py",
       "dest": "template/scripts/check_index_freshness.py",
-      "mode": "file",
-      "note": "Explicit portable template asset; no workspace controls or user content."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/scripts/deploy_new_project.ps1",
       "dest": "template/scripts/deploy_new_project.ps1",
-      "mode": "file",
-      "note": "Explicit portable template asset; no workspace controls or user content."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/scripts/ingest_claude_cowork_transcript.ps1",
       "dest": "template/scripts/ingest_claude_cowork_transcript.ps1",
-      "mode": "file",
-      "note": "Explicit portable template asset; no workspace controls or user content."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/scripts/operation_switch.ps1",
       "dest": "template/scripts/operation_switch.ps1",
-      "mode": "file",
-      "note": "Explicit portable template asset; no workspace controls or user content."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/scripts/preflight_check.py",
       "dest": "template/scripts/preflight_check.py",
-      "mode": "file",
-      "note": "Explicit portable template asset; no workspace controls or user content."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/scripts/qa_pdf_check.py",
       "dest": "template/scripts/qa_pdf_check.py",
-      "mode": "file",
-      "note": "Explicit portable template asset; no workspace controls or user content."
+      "mode": "file"
     },
     {
-      "src": "AGENTS_SETUP/install_v5_clean/skills/start-project",
+      "src": "AGENTS_SETUP/workworkwork/skills/start-project",
       "dest": "template/skills/start-project",
       "mode": "tree"
     },
     {
-      "src": "AGENTS_SETUP/install_v5_clean/skills/project-complete",
+      "src": "AGENTS_SETUP/workworkwork/skills/project-complete",
       "dest": "template/skills/project-complete",
       "mode": "tree"
     },
     {
-      "src": "AGENTS_SETUP/install_v5_clean/skills/operationalize",
+      "src": "AGENTS_SETUP/workworkwork/skills/operationalize",
       "dest": "template/skills/operationalize",
       "mode": "tree"
     },
     {
-      "src": "AGENTS_SETUP/install_v5_clean/skills/projectify",
+      "src": "AGENTS_SETUP/workworkwork/skills/projectify",
       "dest": "template/skills/projectify",
       "mode": "tree"
     },
@@ -153,14 +131,12 @@
     {
       "src": "HUB/00.ABOUT/AGENT_TARGETS.json",
       "dest": "AGENT_TARGETS.json",
-      "mode": "file",
-      "note": "adapter fan-out map; drives sync_agent_adapters.ps1"
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/AGENTS.md",
       "dest": "docs/agents_setup_AGENTS.md",
-      "mode": "file",
-      "note": "reference only - describes the OneDrive hub itself, not a new deployment"
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/20261012_agents_setup_global_instructions_v1.md",
@@ -168,77 +144,74 @@
       "mode": "file"
     },
     {
-      "src": "AGENTS_SETUP/resume-builder",
+      "src": "HUB/skills/resume-builder",
       "dest": "skills/resume-builder",
-      "mode": "tree"
-    },
-    {
-      "src": "AGENTS_SETUP/session-handoff",
-      "dest": "skills/session-handoff",
-      "mode": "tree"
-    },
-    {
-      "src": "AGENTS_SETUP/session-resume",
-      "dest": "skills/session-resume",
-      "mode": "tree"
-    },
-    {
-      "src": "AGENTS_SETUP/session-wrap-up",
-      "dest": "skills/session-wrap-up",
-      "mode": "tree"
-    },
-    {
-      "src": "AGENTS_SETUP/declutter-nested-list",
-      "dest": "skills/declutter-nested-list",
       "mode": "tree"
     },
     {
       "src": "AGENTS_SETUP/de-mannerism",
       "dest": "skills/de-mannerism",
-      "mode": "tree",
-      "note": "added 2026-09-19 (at Tier 2 since 2026-09-16); mannered/metaphorical phrasing audit, report-only"
-    },
-    {
-      "src": "AGENTS_SETUP/minto-pass",
-      "dest": "skills/minto-pass",
-      "mode": "tree",
-      "note": "added 2026-09-19; Minto pyramid / dual-audience / number-context audit for application writing"
-    },
-    {
-      "src": "AGENTS_SETUP/tidy-lists",
-      "dest": "skills/tidy-lists",
-      "mode": "tree",
-      "note": "added 2026-09-19; delimiter normalization + inline-enumeration compression (distinct from declutter-nested-list)"
-    },
-    {
-      "src": "AGENTS_SETUP/write-analytical-style",
-      "dest": "skills/write-analytical-style",
-      "mode": "tree",
-      "note": "added 2026-10-26; analytic, numbers-first rewriting of feedback/reports (distinct from audit-only de-mannerism)"
+      "mode": "tree"
     },
     {
       "src": "AGENTS_SETUP/drawio-drill-updown",
       "dest": "skills/drawio-drill-updown",
-      "mode": "tree",
-      "note": "added 2026-11-07; multi-level draw.io diagrams (L0 one box .. L4 implementation) compiled from a JSON spec by scripts/drawio_spec.py; drill up/down on an existing .drawio"
+      "mode": "tree"
     },
     {
-      "src": "AGENTS_SETUP/keep-it-simple-stupid",
-      "dest": "skills/keep-it-simple-stupid",
-      "mode": "tree",
-      "note": "added 2026-11-23; one output, one purpose, one reader: body / appendix / cut / ask-the-author; works on prose, code, spreadsheet, HTML, diagram, design"
+      "src": "AGENTS_SETUP/6-sigma",
+      "dest": "skills/6-sigma",
+      "mode": "tree"
     },
     {
-      "src": "AGENTS_SETUP/kiss",
-      "dest": "skills/kiss",
-      "mode": "tree",
-      "note": "added 2026-11-23; alias of keep-it-simple-stupid"
+      "src": "AGENTS_SETUP/workworkwork/skills/start-project",
+      "dest": "skills/start-project",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/workworkwork/skills/project-complete",
+      "dest": "skills/project-complete",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/workworkwork/skills/operationalize",
+      "dest": "skills/operationalize",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/workworkwork/skills/projectify",
+      "dest": "skills/projectify",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/cloud-sync/SKILL.md",
+      "dest": "skills/cloud-sync/SKILL.md",
+      "mode": "file"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/cloud-sync/scripts",
+      "dest": "skills/cloud-sync/scripts",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/cloud-sync/references",
+      "dest": "skills/cloud-sync/references",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/cloud-sync/agents",
+      "dest": "skills/cloud-sync/agents",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/agent-setup/skills/setup-agents",
+      "dest": "skills/setup-agents",
+      "mode": "tree"
     },
     {
       "src": "HUB/scripts/sync_agent_adapters.ps1",
       "dest": "scripts/sync_agent_adapters.ps1",
-      "mode": "file",
-      "note": "INSTALL-CRITICAL. Rebuilds junction surfaces git cannot carry. Portable as-is."
+      "mode": "file"
     },
     {
       "src": "HUB/scripts/adapter_templates",
@@ -248,9 +221,7 @@
     {
       "src": "AGENTS_SETUP/install_v5_clean/scripts/deploy_new_project.ps1",
       "dest": "scripts/deploy_new_project.ps1",
-      "mode": "file",
-      "fix": "P2",
-      "note": "Portable canonical project-first scaffolder; local hub customizations are not distributed."
+      "mode": "file"
     },
     {
       "src": "HUB/scripts/memory.py",
@@ -280,20 +251,17 @@
     {
       "src": "STAGED/20260818_orchestrate_merged_engine_v1.ps1",
       "dest": "orchestrate/Orchestrate.ps1",
-      "mode": "file",
-      "note": "reconciled canonical engine; AST-validated 0 errors. NOT the raw hub copy."
+      "mode": "file"
     },
     {
       "src": "STAGED/orchestrate_README.md",
       "dest": "orchestrate/README.md",
-      "mode": "file",
-      "note": "Public package invocation and included-job documentation; local hub job documentation remains local."
+      "mode": "file"
     },
     {
       "src": "HUB/orchestrate/checks/Check-Additive.ps1",
       "dest": "orchestrate/checks/Check-Additive.ps1",
-      "mode": "file",
-      "note": "generic drift tripwire; byte-identical in both hubs (SHA 1D03FC91...)"
+      "mode": "file"
     },
     {
       "src": "HUB/orchestrate/diagrams",
@@ -301,16 +269,14 @@
       "mode": "tree"
     },
     {
-      "src": "PLAYGROUND/orchestrate/configs/_template_code_job.json",
+      "src": "STAGED/orchestrate_configs__template_code_job_retired.json",
       "dest": "orchestrate/configs/_template_code_job.json",
-      "mode": "file",
-      "fix": "P1"
+      "mode": "file"
     },
     {
       "src": "HUB/tests/memory",
       "dest": "tests/memory",
-      "mode": "tree",
-      "note": "the default Orchestrate code gate. tests/career_db is EXCLUDED."
+      "mode": "tree"
     },
     {
       "src": "HUB/pytest.ini",
@@ -325,56 +291,12 @@
     {
       "src": "STAGED/repo_LICENSE",
       "dest": "LICENSE",
-      "mode": "file",
-      "note": "MIT, O3 ruling 2026-09-21; MUST stay in this manifest or the wipe+repopulate mirror deletes it"
+      "mode": "file"
     },
     {
       "src": "STAGED/Orchestrate2.ps1",
       "dest": "orchestrate/Orchestrate2.ps1",
-      "mode": "file",
-      "note": "Curated portable v2 engine with explicit CLI-selection guard; live hub engine remains separately maintained."
-    },
-    {
-      "src": "AGENTS_SETUP/start-project",
-      "dest": "skills/start-project",
-      "mode": "tree",
-      "note": "Current curated core source; promote the reviewed canonical source before publishing."
-    },
-    {
-      "src": "AGENTS_SETUP/project-complete",
-      "dest": "skills/project-complete",
-      "mode": "tree",
-      "note": "Current curated core source; promote the reviewed canonical source before publishing."
-    },
-    {
-      "src": "AGENTS_SETUP/operationalize",
-      "dest": "skills/operationalize",
-      "mode": "tree",
-      "note": "Current curated core source; promote the reviewed canonical source before publishing."
-    },
-    {
-      "src": "AGENTS_SETUP/projectify",
-      "dest": "skills/projectify",
-      "mode": "tree",
-      "note": "Current curated core source; promote the reviewed canonical source before publishing."
-    },
-    {
-      "src": "AGENTS_SETUP/cloud-sync/SKILL.md",
-      "dest": "skills/cloud-sync/SKILL.md",
-      "mode": "file",
-      "note": "Runtime cloud-sync source; test fixtures and eval inputs are not distributed."
-    },
-    {
-      "src": "AGENTS_SETUP/cloud-sync/scripts",
-      "dest": "skills/cloud-sync/scripts",
-      "mode": "tree",
-      "note": "Runtime cloud-sync source; test fixtures and eval inputs are not distributed."
-    },
-    {
-      "src": "AGENTS_SETUP/cloud-sync/references",
-      "dest": "skills/cloud-sync/references",
-      "mode": "tree",
-      "note": "Runtime cloud-sync source; test fixtures and eval inputs are not distributed."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/scripts/operation_switch.ps1",
@@ -389,158 +311,217 @@
     {
       "src": "STAGED/Test-Install.ps1",
       "dest": "tests/install/Test-Install.ps1",
-      "mode": "file",
-      "note": "Self-contained disposable install verification; no account settings or live data."
+      "mode": "file"
     },
     {
-      "mode": "file",
-      "note": "Fresh-only ZIP entrypoint with automatic local destination; delegates the shared installer.",
       "src": "STAGED/Install-MaxAgentSystem.ps1",
-      "dest": "Install-MaxAgentSystem.ps1"
+      "dest": "Install-MaxAgentSystem.ps1",
+      "mode": "file"
     },
     {
-      "mode": "file",
-      "note": "Clean setup instructions for a Windows computer with no existing system folders.",
       "src": "STAGED/INSTALL.md",
-      "dest": "INSTALL.md"
+      "dest": "INSTALL.md",
+      "mode": "file"
     },
     {
-      "mode": "file",
-      "note": "Disposable clean setup regression tests; no account or personal data.",
       "src": "STAGED/Test-CleanInstall.ps1",
-      "dest": "tests/install/Test-CleanInstall.ps1"
+      "dest": "tests/install/Test-CleanInstall.ps1",
+      "mode": "file"
     },
     {
       "src": "STAGED/START-HERE.md",
       "dest": "START-HERE.md",
-      "mode": "file",
-      "note": "Prompt-first optional CLI onboarding; no user selections, credentials or generated fixtures."
-    },
-    {
-      "src": "STAGED/skill_setup-agents",
-      "dest": "skills/setup-agents",
-      "mode": "tree",
-      "note": "Prompt-first optional CLI onboarding; no user selections, credentials or generated fixtures."
+      "mode": "file"
     },
     {
       "src": "STAGED/Setup-AgentCLIs.ps1",
       "dest": "scripts/Setup-AgentCLIs.ps1",
-      "mode": "file",
-      "note": "Prompt-first optional CLI onboarding; no user selections, credentials or generated fixtures."
+      "mode": "file"
     },
     {
       "src": "STAGED/Assert-AgentCliSelection.ps1",
       "dest": "scripts/Assert-AgentCliSelection.ps1",
-      "mode": "file",
-      "note": "Prompt-first optional CLI onboarding; no user selections, credentials or generated fixtures."
+      "mode": "file"
     },
     {
       "src": "STAGED/Test-AgentCLIs.ps1",
       "dest": "tests/install/Test-AgentCLIs.ps1",
-      "mode": "file",
-      "note": "Prompt-first optional CLI onboarding; no user selections, credentials or generated fixtures."
+      "mode": "file"
     },
     {
       "src": "STAGED/Test-AgentSelection.ps1",
       "dest": "tests/install/Test-AgentSelection.ps1",
-      "mode": "file",
-      "note": "Prompt-first optional CLI onboarding; no user selections, credentials or generated fixtures."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/scripts/operation_name.ps1",
       "dest": "scripts/operation_name.ps1",
-      "mode": "file",
-      "note": "Operation name/date/version conversion; read-only helper and disposable tests."
+      "mode": "file"
+    },
+    {
+      "src": "AGENTS_SETUP/workworkwork/scripts/check_folder_policy.py",
+      "dest": "scripts/check_folder_policy.py",
+      "mode": "file"
+    },
+    {
+      "src": "AGENTS_SETUP/workworkwork/scripts/build_address_index.py",
+      "dest": "scripts/build_address_index.py",
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/install_v5_clean/scripts/operation_name.ps1",
       "dest": "template/scripts/operation_name.ps1",
-      "mode": "file",
-      "note": "Operation name/date/version conversion; read-only helper and disposable tests."
+      "mode": "file"
+    },
+    {
+      "src": "AGENTS_SETUP/workworkwork/scripts/check_folder_policy.py",
+      "dest": "template/scripts/check_folder_policy.py",
+      "mode": "file"
+    },
+    {
+      "src": "AGENTS_SETUP/workworkwork/scripts/build_address_index.py",
+      "dest": "template/scripts/build_address_index.py",
+      "mode": "file"
     },
     {
       "src": "STAGED/Test-OperationNames.ps1",
       "dest": "tests/install/Test-OperationNames.ps1",
-      "mode": "file",
-      "note": "Operation name/date/version conversion; read-only helper and disposable tests."
+      "mode": "file"
     },
     {
       "src": "STAGED/Test-OperationSync.ps1",
       "dest": "tests/install/Test-OperationSync.ps1",
-      "mode": "file",
-      "note": "Disposable operation naming and RAM/sync compatibility regression."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/query-trail/.claude-plugin",
       "dest": "plugins/query-trail/.claude-plugin",
-      "mode": "tree",
-      "note": "query-trail Claude Code plugin (auditable BigQuery query checker; built 2026-11-07/08, 15 review rounds, 1056 offline tests pass in the hub). tests/ and pytest.ini are not distributed: fixtures hold made-up service-account addresses and key-shaped strings the gate would flag; no credentials or identifiers anywhere in the payload (identifiers live only in the user's env file)."
+      "mode": "tree"
     },
     {
       "src": "AGENTS_SETUP/query-trail/README.md",
       "dest": "plugins/query-trail/README.md",
-      "mode": "file",
-      "note": "query-trail plugin (see the .claude-plugin entry)"
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/query-trail/compat",
       "dest": "plugins/query-trail/compat",
-      "mode": "tree",
-      "note": "query-trail plugin (see the .claude-plugin entry)"
+      "mode": "tree"
     },
     {
       "src": "AGENTS_SETUP/query-trail/config",
       "dest": "plugins/query-trail/config",
-      "mode": "tree",
-      "note": "query-trail plugin (see the .claude-plugin entry)"
+      "mode": "tree"
     },
     {
       "src": "AGENTS_SETUP/query-trail/hooks",
       "dest": "plugins/query-trail/hooks",
-      "mode": "tree",
-      "note": "query-trail plugin (see the .claude-plugin entry)"
+      "mode": "tree"
     },
     {
       "src": "AGENTS_SETUP/query-trail/scripts",
       "dest": "plugins/query-trail/scripts",
-      "mode": "tree",
-      "note": "query-trail plugin (see the .claude-plugin entry)"
+      "mode": "tree"
     },
     {
       "src": "AGENTS_SETUP/query-trail/skills",
       "dest": "plugins/query-trail/skills",
-      "mode": "tree",
-      "note": "query-trail plugin (see the .claude-plugin entry)"
+      "mode": "tree"
     },
     {
       "src": "HUB/orchestrate/tikitaka",
       "dest": "orchestrate/tikitaka",
-      "mode": "tree",
-      "note": "Tikitaka engine implementing the role charter; stdlib Python."
+      "mode": "tree"
     },
     {
       "src": "HUB/tests/tikitaka",
       "dest": "tests/tikitaka",
-      "mode": "tree",
-      "note": "Engine tests with a deterministic fake seat; no credentials or live calls."
+      "mode": "tree"
     },
     {
       "src": "STAGED/tikitaka_role_charter.md",
       "dest": "docs/tikitaka_role_charter.md",
-      "mode": "file",
-      "note": "Tikitaka role charter (authority for the engine)."
+      "mode": "file"
     },
     {
       "src": "AGENTS_SETUP/rule-of-thumb-model",
       "dest": "plugins/rule-of-thumb-model",
-      "mode": "tree",
-      "note": "Claude Code plugin rule-of-thumb-model (v6 of the 2026-11-24 tikitaka run); listed in .claude-plugin/marketplace.json"
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/visual-animal",
+      "dest": "plugins/visual-animal",
+      "mode": "tree"
     },
     {
       "src": "STAGED/repo_marketplace.json",
       "dest": ".claude-plugin/marketplace.json",
-      "mode": "file",
-      "note": "plugin marketplace of this repo: /plugin marketplace add hchoi41/agentsetup"
+      "mode": "file"
+    },
+    {
+      "src": "AGENTS_SETUP/workworkwork",
+      "dest": "plugins/workworkwork",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/.claude-plugin",
+      "dest": "plugins/in-sync/.claude-plugin",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/README.md",
+      "dest": "plugins/in-sync/README.md",
+      "mode": "file"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/brain-sync",
+      "dest": "plugins/in-sync/skills/brain-sync",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/session-handoff",
+      "dest": "plugins/in-sync/skills/session-handoff",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/session-resume",
+      "dest": "plugins/in-sync/skills/session-resume",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/session-wrap-up",
+      "dest": "plugins/in-sync/skills/session-wrap-up",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/cloud-sync/SKILL.md",
+      "dest": "plugins/in-sync/skills/cloud-sync/SKILL.md",
+      "mode": "file"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/cloud-sync/scripts",
+      "dest": "plugins/in-sync/skills/cloud-sync/scripts",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/cloud-sync/references",
+      "dest": "plugins/in-sync/skills/cloud-sync/references",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/cloud-sync/agents",
+      "dest": "plugins/in-sync/skills/cloud-sync/agents",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/agent-setup",
+      "dest": "plugins/agent-setup",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/crystal-clear",
+      "dest": "plugins/crystal-clear",
+      "mode": "tree"
     }
   ],
   "exclude_always": [
@@ -575,134 +556,6 @@
     {
       "glob": "**/~$*",
       "reason": "Office lock files"
-    }
-  ],
-  "never_publish": [
-    {
-      "path": "HUB/scripts/career_db",
-      "reason": "PERSONAL - career data tooling (37 files)"
-    },
-    {
-      "path": "HUB/tests/career_db",
-      "reason": "PERSONAL - includes fixtures/notion_export.json (14.7 KB of real career data). PUBLIC REPO: hard block."
-    },
-    {
-      "path": "AGENTS_SETUP/12.MEMORY_RAM",
-      "reason": "PERSONAL - working memory"
-    },
-    {
-      "path": "AGENTS_SETUP/13.MEMORY_HDD",
-      "reason": "PERSONAL - transcripts, capsules"
-    },
-    {
-      "path": "AGENTS_SETUP/14.LESSONS_LEARNED",
-      "reason": "PERSONAL - may reference job applications"
-    },
-    {
-      "path": "AGENTS_SETUP/15.WIKI",
-      "reason": "PERSONAL - cross-project entities"
-    },
-    {
-      "path": "AGENTS_SETUP/01.PROJECT",
-      "reason": "work products: inputs, working files, deliverables, in-development skill drafts"
-    },
-    {
-      "path": "AGENTS_SETUP/10.OPERATION",
-      "reason": "ongoing operations and their dashboard"
-    },
-    {
-      "path": "AGENTS_SETUP/00.ABOUT/must_read",
-      "reason": "PERSONAL - curated startup context"
-    },
-    {
-      "path": "AGENTS_SETUP/70.carbon_copy",
-      "reason": "device backups (203 files) - a backup is not an install payload"
-    },
-    {
-      "path": "AGENTS_SETUP/90.archive",
-      "reason": "superseded generations"
-    },
-    {
-      "path": "AGENTS_SETUP/00.ABOUT/DEPLOYMENT_REGISTRY.json",
-      "reason": "hub-only fleet registry; enumerates local absolute paths"
-    },
-    {
-      "path": "AGENTS_SETUP/00.ABOUT/PROJECT_INDEX.md",
-      "reason": "runtime state, not payload"
-    },
-    {
-      "path": "AGENTS_SETUP/00.ABOUT/PROJECT_REGISTRY.json",
-      "reason": "personal project slugs"
-    },
-    {
-      "path": "HUB/scripts/.agent_adapters_ledger.json",
-      "reason": "generated by sync_agent_adapters.ps1"
-    },
-    {
-      "path": "HUB/.claude, .agents, .opencode, .github, microsoft_copilot",
-      "reason": "JUNCTIONS - cannot exist in git; regenerated on target by sync_agent_adapters.ps1"
-    },
-    {
-      "path": "HUB/orchestrate/configs/* (except _template_code_job.json)",
-      "reason": "24 job files, all hardcode a machine-specific hub"
-    },
-    {
-      "path": "HUB/orchestrate/checks/* (except Check-Additive.ps1)",
-      "reason": "13 job-specific gates"
-    },
-    {
-      "path": "*/run_migration_networking_relationships.ps1",
-      "reason": "one-off v1->v2 migration, already run; carries hardcoded user paths"
-    },
-    {
-      "path": "*/migrate_v1_to_v2.ps1",
-      "reason": "one-off migration, already run"
-    },
-    {
-      "path": "AGENTS_SETUP/install_v5_clean/00.ABOUT/PROJECT_INDEX.md, PROJECT_REGISTRY.json, must_read/",
-      "reason": "Workspace controls and source context are initialized empty by the installer, not copied into the payload."
-    }
-  ],
-  "required_fixes": [
-    {
-      "id": "P1",
-      "file": "orchestrate/configs/_template_code_job.json",
-      "issue": "carried \"hub\": \"C:\\\\000.playground_local\" (and an absolute briefRef placeholder)",
-      "action": "DONE - fixed 2026-08-23 at the PLAYGROUND source: hub key deleted (engine resolves at run time), briefRef made hub-relative, _note documents the resolution chain. Republish required to reach GitHub."
-    },
-    {
-      "id": "P2",
-      "file": "scripts/deploy_new_project.ps1",
-      "issue": "One historical hardcoded Windows user-profile path",
-      "action": "DONE - fixed 2026-08-14; verified clean (0 path hits) in the 2026-08-20 QA red-team. No action."
-    },
-    {
-      "id": "P3",
-      "file": "orchestrate/Orchestrate.ps1",
-      "issue": "none - already parameterized in the merged draft",
-      "action": "verify only"
-    }
-  ],
-  "open_items": [
-    {
-      "id": "O1",
-      "item": "pdf-read has NO unpacked SKILL.md - it exists only as pdf-read.skill (12,125 B) at the agents_setup root. Either unpack it before publishing, or ship the package and note the exception to the 'unpacked source is canonical' rule.",
-      "decision_needed_from": "Max"
-    },
-    {
-      "id": "O2",
-      "item": "cloud-sync runtime source is included from its reviewed curated source; generated eval inputs are excluded. dig and plan remain outside this payload until separately promoted.",
-      "decision_needed_from": "none for cloud-sync; later scope decision for dig and plan"
-    },
-    {
-      "id": "O3",
-      "item": "*.skill packages at the agents_setup root are build artifacts of the unpacked sources. Excluded from v1. Include only if you want one-click installs without a build step.",
-      "decision_needed_from": "Max"
-    },
-    {
-      "id": "O4",
-      "item": "RESOLVED 2026-08-20 (Max): Bootstrap.ps1 authored and shipped as STAGED/Bootstrap.ps1 -> repo root. README Layout row is now true.",
-      "decision_needed_from": "none - closed"
     }
   ]
 }

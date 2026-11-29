@@ -1,12 +1,8 @@
-"""Tool-setup guards (criteria v3 §4). Each lesson from the 2026-11-07 run is a check here.
+"""Tool-setup guards (criteria v3 §4).
 
-- Codex sandbox: the runner passes an explicit sandbox; --ignore-user-config never leaves it implicit.
-- Elevated run -> next step in a new process: every seat call is its own subprocess (seats.py); nothing is reused.
-- login expiry (any login the job lists, with its own check command): checked before a job starts.
-- 32K command-line limit: prompts go on stdin; argv is length-checked.
-- claude.exe shadowed by a shell function/alias: the resolved command must be an application file.
-- Two runners writing one file: an exclusive run lock per output path.
-- A watcher whose stop condition is already true: refused at start.
+Codex seats have an explicit sandbox. Each call gets a new process. The job supplies any
+login checks it needs. Prompts go on stdin. The CLI executable, argv length, run lock and
+initial watcher condition are checked in code.
 """
 from __future__ import annotations
 
@@ -16,8 +12,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-ARGV_LIMIT = 8000          # far below the Windows 32,767-char CreateProcess limit
+from .gates import is_review_role
+
+ARGV_LIMIT = 8000
 CODEX_REVIEW_SANDBOX = "read-only"
+CODEX_WINDOWS_SANDBOX = "mxc"
 
 
 class PreflightError(RuntimeError):
@@ -30,17 +29,18 @@ def check_argv(argv: list):
         raise PreflightError(f"command line is {n} chars (> {ARGV_LIMIT}); pass large inputs on stdin or in a file")
 
 
-def codex_sandbox_args(role: str, sandbox: str | None, platform: str = sys.platform) -> list:
-    """Explicit sandbox for a Codex seat. Review/QA seats are read-only. On Windows the elevated helper
-    fails under workspace-write (2026-10-17), so that combination is refused."""
+def codex_sandbox_args(role: str, sandbox: str | None, platform: str | None = None) -> list:
+    """Review, judge, QA, audit and source-check seats must run read-only."""
+    platform = sys.platform if platform is None else platform
     sb = sandbox or CODEX_REVIEW_SANDBOX
-    if role in ("accuracy_reviewer", "cold_reviewer", "accuracy_reviewer_2", "cold_reviewer_2", "judge", "qa_qc", "auditor") and sb != "read-only":
+    protected = is_review_role(role) or role in ("judge", "qa_qc", "auditor", "source_checker")
+    if protected and sb != "read-only":
         raise PreflightError(f"{role}: review seats must run read-only, not {sb!r}")
     if platform.startswith("win") and sb == "workspace-write":
         raise PreflightError("workspace-write with the Windows elevated sandbox helper is known to fail; use read-only")
     args = ["-s", sb]
     if platform.startswith("win"):
-        args += ["-c", 'windows.sandbox="elevated"']
+        args += ["-c", f'windows.sandbox="{CODEX_WINDOWS_SANDBOX}"']
     return args
 
 
@@ -74,7 +74,7 @@ def check_login(name: str, argv: list, timeout: int = 60) -> dict:
 
 
 def run_logins(required: list, commands: dict | None = None) -> list:
-    """No built-in logins: each name in ``require_logins`` needs its own command in ``login_commands``."""
+    """Each required login needs its own command in the job."""
     cmds = commands or {}
     undefined = [n for n in required if n not in cmds]
     if undefined:

@@ -21,7 +21,7 @@ def engine(job_raw, tmp_path, **kw):
 
 # ---------- config (§2) ----------
 def test_missing_mandatory_role_rejected(job_raw):
-    del job_raw["roles"]["qa_qc"]
+    del job_raw["roles"]["judge"]
     with pytest.raises(ConfigError, match="mandatory"):
         validate_job(job_raw)
 
@@ -219,11 +219,26 @@ def test_argv_limit():
 
 def test_codex_sandbox_explicit_and_safe():
     args = preflight.codex_sandbox_args("accuracy_reviewer", None, platform="win32")
-    assert args[:2] == ["-s", "read-only"] and 'windows.sandbox="elevated"' in args
+    assert args[:2] == ["-s", "read-only"] and 'windows.sandbox="mxc"' in args
+    assert not any("elevated" in a for a in args)
+    assert not any("windows.sandbox" in a for a in preflight.codex_sandbox_args("accuracy_reviewer", None, platform="linux"))
     with pytest.raises(preflight.PreflightError):
         preflight.codex_sandbox_args("accuracy_reviewer", "danger-full-access", platform="win32")
     with pytest.raises(preflight.PreflightError, match="workspace-write"):
         preflight.codex_sandbox_args("builder", "workspace-write", platform="win32")
+
+
+def test_fresh_codex_seat_is_started_with_mxc(monkeypatch, tmp_path):
+    """The engine launches each Windows Codex seat with the mxc sandbox."""
+    from tikitaka import seats
+    from tikitaka.config import Role
+    monkeypatch.setattr(preflight, "resolve_application", lambda name: name)
+    monkeypatch.setattr(seats.sys, "platform", "win32")
+    monkeypatch.setattr(preflight.sys, "platform", "win32")
+    argv = seats.build_argv(Role("accuracy_reviewer", "rev1", "codex", model="m", effort="high"), tmp_path / "o.md")
+    i = argv.index('windows.sandbox="mxc"')
+    assert argv[i - 1] == "-c" and argv[argv.index("-s") + 1] == "read-only"
+    assert not any("elevated" in str(a) for a in argv)
 
 
 def test_run_lock_is_exclusive(tmp_path):

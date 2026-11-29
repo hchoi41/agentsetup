@@ -6,15 +6,16 @@
   "rubric": "Approve only if THIS task's own acceptance criteria in the plan are met and the pytest gate is green. Do not request features the plan assigns to a later task, and do not request a mechanism the plan did not choose.",
   "gate": { "checks": [ { "type": "pytest", "path": "tests\\memory" } ] },
   "roles": {
-    "maker":     { "cli": "codex",   "model": "gpt-5.6-sol",         "effort": "xhigh" },
-    "reviewer1": { "cli": "codex",   "model": "gpt-5.6-sol",         "effort": "xhigh" },
-    "reviewer2": { "cli": "copilot", "model": "auto" },
-    "referee":   { "cli": "claude",  "model": "claude-opus-5", "effort": "extra" }
+    "maker":     { "cli": "codex",   "model": "<model from your preset or job input>", "effort": "xhigh" },
+    "reviewer1": { "cli": "codex",   "model": "<model from your preset or job input>", "effort": "xhigh" },
+    "reviewer2": { "cli": "copilot", "model": "<model from your preset or job input>" },
+    "referee":   { "cli": "claude",  "model": "<model from your preset or job input>", "effort": "extra" }
   },
   "maxFix": 2,
   "taskInstructionTemplate": "Implement Task {id} ({title}) EXACTLY, test-first, per the plan (briefRef). Implement ONLY Task {id}. If it is already implemented and its tests pass, make NO changes.",
   "tasks": [
     { "id": "1", "title": "<first task title>" }
   ],
-  "_note": "Template for a coding job in this hub. Copy it per project. No hub key: the engine resolves the hub at run time (config.hub > -HubRoot > $env:AGENT_HUB_ROOT > engine folder); add a hub key only to pin one machine-specific path. As shipped it points at the implanted memory layer (artifacts scripts/memorylib + gate pytest tests/memory) so -Preflight and -DryRun work out of the box. For a real project: set briefRef to your plan under workspaces/, repoint artifacts + gate.checks[].path at that project, list real tasks, then Preflight -> DryRun -> run."
+  "_retired": "Retired 2026-11-30 with the legacy launchers orchestrate/Orchestrate.ps1 and orchestrate/Orchestrate2.ps1, which this format was for. Jobs now run with the tikitaka engine: see orchestrate/tikitaka/README.md and orchestrate/tikitaka/role-preset-template.txt. Models come from your preset or the job input, never from this file.",
+  "_note": "Template for a coding job in this hub. Copy it per project. No hub key: the engine resolves the hub at run time (config.hub > -HubRoot > $env:AGENT_HUB_ROOT > engine folder); add a hub key only to pin one machine-specific path. As shipped it points at the implanted memory layer (artifacts scripts/memorylib + gate pytest tests/memory). For each job, fill every role's model from the user's preset or the job input before -Preflight or -DryRun. For a real project: set briefRef to your plan under workspaces/, repoint artifacts + gate.checks[].path at that project, list real tasks, then Preflight -> DryRun -> run."
 }

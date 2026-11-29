@@ -1,0 +1,8 @@
+field,value
+run_id,"""r0009"""
+mode,"""simulate"""
+substep,"""convert"""
+input_key,"""cb3dd0b91b1f7b28"""
+input_summary,"{""currency"":""USD"",""quantity"":""4"",""unit_price"":""2242""}"
+substep_input,"{""currency"":""USD"",""quantity"":4,""unit_price"":2242}"
+substep_output,8968

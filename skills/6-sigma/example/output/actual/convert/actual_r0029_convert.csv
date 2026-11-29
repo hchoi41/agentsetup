@@ -1,0 +1,8 @@
+field,value
+run_id,"""r0029"""
+mode,"""actual"""
+substep,"""convert"""
+input_key,"""05-phone"""
+input_summary,"{""currency"":""EUR"",""quantity"":""1"",""unit_price"":""1299""}"
+substep_input,"{""currency"":""EUR"",""quantity"":1,""unit_price"":1299}"
+substep_output,1429

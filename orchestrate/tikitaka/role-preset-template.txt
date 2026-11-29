@@ -1,0 +1,31 @@
+# Only the user writes presets. Save a team as one of these five files:
+# preset-1.txt, preset-2.txt, preset-3.txt, preset-4.txt, preset-5.txt.
+# The folder defaults to ~/.maxagent/tikitaka/presets. TIKITAKA_SETTINGS_ROOT
+# changes the settings root. TIKITAKA_PRESETS_DIR overrides only the presets folder.
+#
+# Four fields: role | agent | model | effort. A # starts a comment.
+# Use a discovered profile or an agent from agents.txt. Use an exact CLI model
+# value or a display name from models.txt. Both optional tables live in the settings root.
+# Fill all three assignment fields together. An absent line or three empty
+# fields leave that role empty. An explicit empty line also appears in "skipped".
+# Empty primary reviewers are recorded as not run. At least one primary reviewer
+# must run. A supplied artifact can cover the first build only. Missing required
+# assignments block the run and go to the conductor. Notes below give each case.
+# Claude reviewer and source_checker seats accept only Read, Glob and Grep.
+# The ultracode effort defaults to all three. The read-only seat reviews directly.
+#
+orchestrator | | |       # Empty uses internal coordination.
+researcher | | |         # Empty skips research.
+builder | | |            # Empty uses the job's artifact as v1. A needed build blocks.
+accuracy_reviewer | | |  # Checks the artifact against the spec and sources.
+accuracy_reviewer | | |  # Runs as accuracy_reviewer_n2 when assigned.
+accuracy_reviewer | | |  # Runs as accuracy_reviewer_n3 when assigned.
+cold_reviewer | | |      # Gets the artifact and spec. May repeat in the same way.
+accuracy_reviewer_2 | | | # Double-check pair. Runs only when double-check is active, alongside the primary reviewers.
+cold_reviewer_2 | | |    # Double-check pair. Both seats are required when active.
+judge | | |              # An empty judge blocks before the first seat call.
+qa_qc | | |              # QC is an optional role. Omit or leave empty to go straight from the last milestone to finish.
+auditor | | |            # Empty uses the engine's audit from recorded events.
+source_checker | | |     # Checks named sources when a decision needs evidence. The engine records the assignment in roles_resolved.json.
+# Include the following example only for a job declaring its stage.
+style_checker | | |      # extension role: its stage, receives, hands_off_to and instruction stay in the job config

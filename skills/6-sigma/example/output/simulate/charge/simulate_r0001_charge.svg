@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="165">
+<metadata>{&quot;input_key&quot;:&quot;240a64e7bf248387&quot;,&quot;input_summary&quot;:{&quot;currency&quot;:&quot;EUR&quot;,&quot;quantity&quot;:&quot;4&quot;,&quot;unit_price&quot;:&quot;1186&quot;},&quot;mode&quot;:&quot;simulate&quot;,&quot;run_id&quot;:&quot;r0001&quot;,&quot;substep&quot;:&quot;charge&quot;,&quot;substep_input&quot;:{&quot;subtotal_cents&quot;:5218},&quot;substep_output&quot;:5740}</metadata>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="monospace" font-size="15" fill="black">
+<text x="12" y="23">run_id: &quot;r0001&quot;</text>
+<text x="12" y="42">mode: &quot;simulate&quot;</text>
+<text x="12" y="61">substep: &quot;charge&quot;</text>
+<text x="12" y="80">input_key: &quot;240a64e7bf248387&quot;</text>
+<text x="12" y="99">input_summary: {&quot;currency&quot;:&quot;EUR&quot;,&quot;quantity&quot;:&quot;4&quot;,&quot;unit_price&quot;:&quot;1186&quot;}</text>
+<text x="12" y="118">substep_input: {&quot;subtotal_cents&quot;:5218}</text>
+<text x="12" y="137">substep_output: 5740</text>
+</g>
+</svg>

@@ -29,6 +29,9 @@ command too. Then `<SKILL_DIR>/references/model-spec-format.md` (every key, plac
    Korean Excel CSVs: `--encoding cp949`.
 3. Write or change `MODEL/model.spec.json`. Start from a template when one fits (`ROTM init --list-templates`).
 4. `ROTM build MODEL --strict`.
+   - Build writes no defined names for any product and names each raw table `tbl_raw_<t>`. For `sheets` and `both`,
+     audit rejects named ranges because Google Sheets cannot trace precedents and dependents through them.
+     An `excel` model may keep named ranges.
    - Exit 2: the specification, a contract or a snapshot has a problem; every problem is listed with its JSON path
      and the fix; nothing was written. A formula over the depth limit names the part to move into a helper. A
      listed function with too few or too many arguments is `F-ARGS` (for example `IF` with 4 arguments; the 29

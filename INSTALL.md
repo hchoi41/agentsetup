@@ -145,10 +145,10 @@ them does not connect an account. Customize canonical `skills/` and `AGENTS.md` 
 not generated adapter documents or copied skill surfaces, which are regenerated on an update.
 
 A new hub begins with `00.ABOUT/AGENT_CLI_SETUP.json` set to pending. Pending and
-none block the bundled multi-agent engines; choosing providers restricts jobs to
-those providers. A single CLI is a valid choice but may not satisfy the default
-Codex/Copilot/Claude job. OpenCode currently has no conductor adapter, and Gemini's
-adapter is experimental. The setup helper preserves prior choices when changed,
+none block the bundled multi-agent engine; choosing providers restricts jobs to
+those providers. A single CLI is a valid choice but may not satisfy a
+Codex/Claude job. Only Codex and Claude Code run conductor seats; OpenCode, Gemini CLI and
+GitHub Copilot CLI have no conductor adapter. The setup helper preserves prior choices when changed,
 and normal setup upgrades never replace an existing selection.
 
 ## Existing hubs and updates

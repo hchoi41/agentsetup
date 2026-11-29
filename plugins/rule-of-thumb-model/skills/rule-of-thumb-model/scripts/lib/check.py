@@ -996,7 +996,7 @@ _DOC_REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationsh
 _LOCATION_RE = re.compile(r'(?:^|;)\s*Location\s*=\s*(?:"((?:[^"]|"")*)"|([^;]*))', re.IGNORECASE)
 
 
-def _part_rels(z: Any, names: set[str], part: str) -> dict[str, tuple[str, str]]:
+def _part_rels(z: Any, names: set[str], part: str, *, verify: bool = False) -> dict[str, tuple[str, str]]:
     """Relationship id -> (type, target part) of one package part (internal targets only)."""
     import posixpath
     import xml.etree.ElementTree as ET
@@ -1008,79 +1008,187 @@ def _part_rels(z: Any, names: set[str], part: str) -> dict[str, tuple[str, str]]
     try:
         root = ET.fromstring(z.read(rels))
     except (ET.ParseError, KeyError, OSError):
+        if verify:
+            raise
         return {}
+    if verify and (root.tag != _PKG_REL + "s" or any(child.tag != _PKG_REL for child in root)):
+        raise ValueError(f"invalid relationships in {rels}")
+    seen = set()
     for rel in root.iter(_PKG_REL):
+        rid = rel.get("Id") or ""
+        typ = rel.get("Type") or ""
         target = rel.get("Target") or ""
-        if rel.get("TargetMode") == "External" or not target:
+        mode = rel.get("TargetMode", "Internal")
+        if verify:
+            if not rid or rid in seen or not typ or not target or mode not in {"Internal", "External"}:
+                raise ValueError(f"invalid or duplicate relationship in {rels}")
+            seen.add(rid)
+        if mode == "External" or not target:
             continue
         path = target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join(folder, target))
-        out[rel.get("Id") or ""] = (rel.get("Type") or "", path)
+        if verify:
+            path = posixpath.normpath(path)
+            if (path in {".", ".."} or path.startswith("../") or target.startswith("//")
+                    or "\\" in target or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target)):
+                raise ValueError(f"invalid internal target in {rels}")
+        out[rid] = (typ, path)
     return out
+
+
+def _query_sheets(z: Any, *, verify: bool):
+    """Yield (sheet name, sheet part, table records) in workbook and relationship order."""
+    import xml.etree.ElementTree as ET
+
+    names = set(z.namelist())
+    if verify and len(names) != len(z.infolist()):
+        raise ValueError("duplicate package part")
+
+    def read(part: str, element: str):
+        try:
+            root = ET.fromstring(z.read(part))
+        except (ET.ParseError, KeyError, OSError):
+            if verify:
+                raise
+            return None
+        if verify and root.tag != _MAIN_NS + element:
+            raise ValueError(f"expected {element} in {part}")
+        return root
+
+    def related(typ: str, kind: str) -> bool:
+        if verify:
+            return typ == _DOC_REL_NS[1:-1] + "/" + kind
+        return typ.endswith("/" + kind)
+
+    def connection_key(value: str) -> str:
+        if verify and value:
+            if not re.fullmatch(r"[0-9]+", value) or int(value) > 4294967295:
+                raise ValueError("invalid connection id")
+            return str(int(value))
+        return value
+
+    book_part = "xl/workbook.xml"
+    book = read(book_part, "workbook")
+    if book is None:
+        return
+    book_rels = _part_rels(z, names, book_part, verify=verify)
+    conn_parts = [part for typ, part in book_rels.values() if related(typ, "connections")]
+    if verify and len(conn_parts) > 1:
+        raise ValueError("multiple workbook connections parts")
+    conn_part = next(iter(conn_parts), "" if verify else "xl/connections.xml")
+    connections: dict[str, str | None] = {}
+    if conn_part:
+        root = read(conn_part, "connections")
+        if root is not None:
+            entries = root.findall(_MAIN_NS + "connection") if verify else root.iter(_MAIN_NS + "connection")
+            for c in entries:
+                key = connection_key(c.get("id") or "")
+                if verify and (not key or key in connections):
+                    raise ValueError("missing or duplicate workbook connection id")
+                db = c.find(f"{_MAIN_NS}dbPr")
+                m = _LOCATION_RE.search((db.get("connection") or "") if db is not None else "")
+                if m:
+                    qname = (m.group(1).replace('""', '"') if m.group(1) is not None else m.group(2)).strip()
+                else:
+                    qname = re.sub(r"^Query - ", "", c.get("name") or "").strip()
+                connections[key] = qname or None
+
+    sheets = book.findall(f"{_MAIN_NS}sheets/{_MAIN_NS}sheet") if verify else book.iter(_MAIN_NS + "sheet")
+    seen_sheets = set()
+    seen_parts = set()
+    for sheet in sheets:
+        sheet_name = sheet.get("name") or ""
+        rid = sheet.get(f"{_DOC_REL_NS}id") or ""
+        sheet_type, sheet_part = book_rels.get(rid, ("", ""))
+        if verify:
+            if (not sheet_name or sheet_name.casefold() in seen_sheets or sheet_part not in names
+                    or sheet_part in seen_parts):
+                raise ValueError("missing or ambiguous sheet")
+            seen_sheets.add(sheet_name.casefold())
+            seen_parts.add(sheet_part)
+            if not related(sheet_type, "worksheet"):
+                if (related(sheet_type, "chartsheet") or related(sheet_type, "dialogsheet")
+                        or sheet_type in {
+                            "http://schemas.microsoft.com/office/2006/relationships/xlMacrosheet",
+                            "http://schemas.microsoft.com/office/2006/relationships/xlIntlMacrosheet",
+                        }):
+                    continue
+                raise ValueError(f"unrecognized sheet relationship for {sheet_name}")
+        if sheet_part not in names:
+            continue
+
+        tables = []
+        sheet_rels = _part_rels(z, names, sheet_part, verify=verify)
+        for typ, table_part in sheet_rels.values():
+            if not related(typ, "table"):
+                continue
+            tab = read(table_part, "table")
+            if tab is None or tab.get("tableType") != "queryTable":
+                continue
+            table_ref = tab.get("ref") or ""
+            if not verify:
+                ref = table_ref.replace("$", "").upper()
+                if ref != "A1" and not ref.startswith("A1:"):
+                    continue
+
+            table_rels = _part_rels(z, names, table_part, verify=verify)
+            targets = [part for typ, part in table_rels.values() if related(typ, "queryTable")]
+            if verify and len(targets) != 1:
+                raise ValueError(f"missing or ambiguous query table for {table_part}")
+            record = {"table_part": table_part, "table_ref": table_ref, "query_table_part": "",
+                      "query_table_name": "", "connection_id": "", "connection_found": False,
+                      "query_name": None}
+            for qt_part in targets:
+                qt = read(qt_part, "queryTable")
+                if qt is None:
+                    continue
+                cid = qt.get("connectionId") or ""
+                key = connection_key(cid)
+                record.update(query_table_part=qt_part, query_table_name=qt.get("name") or "",
+                              connection_id=cid, connection_found=key in connections,
+                              query_name=connections.get(key))
+            tables.append(record)
+
+        if verify and tables:
+            # A direct query cannot supply a range witness, but can make ownership ambiguous.
+            for typ, part in sheet_rels.values():
+                if related(typ, "queryTable"):
+                    direct = read(part, "queryTable")
+                    if any(t["query_table_name"] == direct.get("name") for t in tables):
+                        raise ValueError(f"ambiguous query table on {sheet_name}")
+        yield sheet_name, sheet_part, tables
+
+
+def query_table_details(workbook: Any) -> dict[str, tuple[str, list[dict[str, Any]]]]:
+    """Worksheet name -> (worksheet part, all query-backed tables), including tables away from A1.
+
+    Accept a path or an open ZipFile. An unprovable package yields no witnesses.
+    connection_found records id membership independently of the connection's display name.
+    """
+    import zipfile
+
+    def collect(package):
+        return {sheet: (part, tables) for sheet, part, tables in _query_sheets(package, verify=True)}
+
+    try:
+        if isinstance(workbook, zipfile.ZipFile):
+            return collect(workbook)
+        with zipfile.ZipFile(Path(common.native_path(workbook))) as package:
+            return collect(package)
+    except Exception:
+        # This optional proof must fail closed, including on ZIP decoding and XML errors.
+        return {}
 
 
 def query_tables(workbook: str | Path) -> dict[str, str | None]:
-    """Sheet name -> query name for each sheet that holds a query-backed table (tableType="queryTable") whose
-    range starts at A1 (v3, C-sol-7: a query attached by hand, whatever its name). The query's name is the
-    Location of its connection in xl/connections.xml (else the connection's name without 'Query - '); None when
-    the connection is not found. {} for a package that cannot be read. Reads the zip parts only (no openpyxl)."""
-    import xml.etree.ElementTree as ET
+    """Sheet name -> connection query name for query-backed tables starting at A1."""
     import zipfile
-    p = Path(common.native_path(workbook))
     try:
-        z = zipfile.ZipFile(p)
+        with zipfile.ZipFile(Path(common.native_path(workbook))) as package:
+            return {sheet: table["query_name"]
+                    for sheet, _, tables in _query_sheets(package, verify=False)
+                    for table in tables}
     except (zipfile.BadZipFile, OSError):
         return {}
-    out: dict[str, str | None] = {}
-    with z:
-        names = set(z.namelist())
-        if "xl/workbook.xml" not in names:
-            return {}
-        try:
-            book = ET.fromstring(z.read("xl/workbook.xml"))
-        except (ET.ParseError, KeyError, OSError):
-            return {}
-        book_rels = _part_rels(z, names, "xl/workbook.xml")
-        connections: dict[str, str | None] = {}
-        conn_part = next((target for typ, target in book_rels.values() if typ.endswith("/connections")),
-                         "xl/connections.xml")
-        if conn_part in names:
-            try:
-                for c in ET.fromstring(z.read(conn_part)).iter(f"{_MAIN_NS}connection"):
-                    db = c.find(f"{_MAIN_NS}dbPr")
-                    m = _LOCATION_RE.search((db.get("connection") or "") if db is not None else "")
-                    if m:
-                        qname = (m.group(1).replace('""', '"') if m.group(1) is not None else m.group(2)).strip()
-                    else:
-                        qname = re.sub(r"^Query - ", "", c.get("name") or "").strip()
-                    connections[c.get("id") or ""] = qname or None
-            except (ET.ParseError, KeyError, OSError):
-                connections = {}
-        for sheet in book.iter(f"{_MAIN_NS}sheet"):
-            sheet_name = sheet.get("name") or ""
-            rid = sheet.get(f"{_DOC_REL_NS}id") or ""
-            sheet_part = book_rels.get(rid, ("", ""))[1]
-            if sheet_part not in names:
-                continue
-            for typ, table_part in _part_rels(z, names, sheet_part).values():
-                if not typ.endswith("/table") or table_part not in names:
-                    continue
-                try:
-                    tab = ET.fromstring(z.read(table_part))
-                except (ET.ParseError, KeyError, OSError):
-                    continue
-                ref = (tab.get("ref") or "").replace("$", "").upper()
-                if tab.get("tableType") != "queryTable" or not (ref == "A1" or ref.startswith("A1:")):
-                    continue
-                qname = None
-                for typ2, qt_part in _part_rels(z, names, table_part).values():
-                    if typ2.endswith("/queryTable") and qt_part in names:
-                        try:
-                            qt = ET.fromstring(z.read(qt_part))
-                        except (ET.ParseError, KeyError, OSError):
-                            continue
-                        qname = connections.get(qt.get("connectionId") or "")
-                out[sheet_name] = qname
-    return out
 
 
 def _query_loaded(entry: dict[str, Any], package: Any, qtables: dict[str, str | None] | None = None) -> bool:

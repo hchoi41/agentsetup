@@ -177,6 +177,8 @@ RULES: dict[str, RuleInfo] = {r.id: r for r in (
              "FAST 1.01-11 (not re-checked); guides L-96 circular references (verified)"),
     RuleInfo("X-STRUCTREF", "warning", "formula", "structured reference with @ or #This Row",
              "platforms A2.4 (verified)"),
+    RuleInfo("X-SHEETS-NAME", "error", "workbook", "defined name that can refer to cells in a Google Sheets model",
+             "maintainer decision: Google Sheets cannot trace precedents and dependents through named ranges"),
     RuleInfo("X-FEATURE", "warning", "workbook", "feature in one product only",
              "researcher 2 #20 (Google macros differ from VBA, verified); design 7.3 and 7.4 (Power Query is "
              "Excel's, Connected Sheets is Google's)"),
@@ -221,6 +223,7 @@ class _Ctx:
     report: common.Report
     settings: dict[str, Any]
     product: str
+    product_source: str
     dictionary: Any                          # dictionary.Dictionary
     manifest: dict[str, Any] | None
     model_root: Path | None
@@ -481,24 +484,29 @@ def _settings(ctx_args: dict[str, Any], spec_data: dict[str, Any] | None, manife
 
 def _product(product: str | None, spec_data: dict[str, Any] | None, manifest: dict[str, Any] | None,
              model_root: Path | None) -> str:
+    return _product_and_source(product, spec_data, manifest, model_root)[0]
+
+
+def _product_and_source(product: str | None, spec_data: dict[str, Any] | None, manifest: dict[str, Any] | None,
+                        model_root: Path | None) -> tuple[str, str]:
     from . import functions
-    candidates = [product]
+    candidates = [(product, "--product")]
     if manifest and isinstance(manifest.get("settings"), dict):
-        candidates.append(manifest["settings"].get("product"))
+        candidates.append((manifest["settings"].get("product"), "manifest"))
     if spec_data:
-        candidates.append(spec_data.get("product"))
+        candidates.append((spec_data.get("product"), "spec"))
     if model_root is not None:
         try:
             from . import modelfolder
-            candidates.append(modelfolder.read_marker(model_root).get("product"))
+            candidates.append((modelfolder.read_marker(model_root).get("product"), "marker"))
         except Exception:  # noqa: BLE001
             pass
-    for c in candidates:
-        if c:
-            if c not in functions.PRODUCTS:
-                raise common.Refusal(f"product '{c}' is not known", fix="use both, excel or sheets")
-            return str(c)
-    return "both"
+    for value, source in candidates:
+        if value:
+            if value not in functions.PRODUCTS:
+                raise common.Refusal(f"product '{value}' is not known", fix="use both, excel or sheets")
+            return str(value), source
+    return "both", "default"
 
 
 def _raw_sheets(wb: Any, manifest: dict[str, Any] | None, given: Sequence[str] | None) -> dict[str, str]:
@@ -2622,8 +2630,172 @@ def _scan_sheet_xml(path: Path, notes: list[str]) -> dict[str, dict[str, Any]]:
     return out
 
 
+_NAME_LITERAL = re.compile(
+    r'(?:=\s*)?[+-]?\s*(?:(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?|TRUE|FALSE|"(?:[^"]|"")*")',
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def _query_rectangle(ref: str, *, absolute: bool) -> tuple[int, int, int, int] | None:
+    from openpyxl.utils.cell import range_boundaries
+
+    dollar = r"\$" if absolute else r"\$?"
+    cell = rf"{dollar}[A-Za-z]{{1,3}}{dollar}[1-9][0-9]{{0,6}}"
+    if not re.fullmatch(rf"{cell}(?::{cell})?", ref):
+        return None
+    left, top, right, bottom = range_boundaries(ref.upper())
+    if left <= right <= 16384 and top <= bottom <= 1048576:
+        return left, top, right, bottom
+    return None
+
+
+def _query_name_witnesses(package, book, sheets, entries):
+    """Map individual saved definedName elements to their independently witnessed tables."""
+    import xml.etree.ElementTree as ET
+    from . import check as _check
+
+    try:
+        scopes = {}
+        for entry in entries:
+            local_id = entry.get("localSheetId", "")
+            if re.fullmatch(r"[0-9]+", local_id) and int(local_id) in sheets:
+                scopes[entry] = sheets[int(local_id)]
+        if not scopes:
+            return {}
+
+        counts = Counter((sheet, entry.get("name", "").casefold()) for entry, sheet in scopes.items())
+        candidates = {}
+        for entry, sheet in scopes.items():
+            name = entry.get("name", "")
+            value = entry.text or ""
+            if not name or counts[sheet, name.casefold()] != 1 or len(entry) or "#REF!" in value.upper():
+                continue
+            if any(entry.get(flag, "0") not in {"0", "false"} for flag in ("function", "vbProcedure", "xlm")):
+                continue
+            qualifier, bang, ref = value.rpartition("!")
+            if re.fullmatch(r"'(?:[^']|'')+'", qualifier):
+                qualifier = qualifier[1:-1].replace("''", "'")
+            elif not re.fullmatch(r"[\w.]+", qualifier):
+                continue
+            if bang and qualifier.casefold() == sheet.casefold():
+                area = _query_rectangle(ref, absolute=True)
+                if area is not None:
+                    candidates[entry] = area
+        if not candidates:
+            return {}
+
+        details = _check.query_table_details(package)
+        owners = Counter(t["query_table_part"] for _, tables in details.values() for t in tables)
+        witnesses = {}
+        patterns = {}
+        for entry, area in candidates.items():
+            name = entry.get("name")
+            _, tables = details.get(scopes[entry], ("", ()))
+            matches = [t for t in tables if t["query_table_name"] == name]
+            if len(matches) != 1:
+                continue
+            table = matches[0]
+            if (owners[table["query_table_part"]] != 1 or not table["connection_found"]
+                    or _query_rectangle(table["table_ref"], absolute=False) != area):
+                continue
+            token = re.compile(r"(?<![\w.])" + re.escape(name) + r"(?![\w.])", re.IGNORECASE)
+            if any(token.search("".join(other.itertext())) for other in entries if other is not entry):
+                continue
+            witnesses[entry] = table
+            patterns[entry] = token
+        if not witnesses:
+            return {}
+
+        worksheet_parts = {part for part, _ in details.values()}
+        types = ET.fromstring(package.read("[Content_Types].xml"))
+        ct = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+        if types.tag != ct + "Types":
+            return {}
+        for override in types.findall(ct + "Override"):
+            if override.get("ContentType") == "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml":
+                worksheet_parts.add(override.attrib["PartName"].lstrip("/"))
+
+        worksheet_tag = book.tag.removesuffix("workbook") + "worksheet"
+        for part in worksheet_parts:
+            if package.getinfo(part).file_size > XML_SCAN_LIMIT:
+                return {}
+            with package.open(part) as stream:
+                events = ET.iterparse(stream, events=("start", "end"))
+                _, root = next(events)
+                if root.tag != worksheet_tag:
+                    return {}
+                for event, node in events:
+                    if event != "end":
+                        continue
+                    tag = node.tag.rsplit("}", 1)[-1]
+                    if tag in {"f", "formula", "formula1", "formula2"}:
+                        formula = "".join(node.itertext())
+                        for entry in tuple(witnesses):
+                            if patterns[entry].search(formula):
+                                del witnesses[entry]
+                        if not witnesses:
+                            return {}
+                    elif tag == "row":
+                        node.clear()
+        return witnesses
+    except Exception:
+        # Losing any evidence leaves the affected names on the ordinary error path.
+        return {}
+
+
+def _sheets_name_rules(ctx: _Ctx) -> None:
+    """Read the saved definitions, including names openpyxl binds to sheets or drops."""
+    import xml.etree.ElementTree as ET
+
+    try:
+        with zipfile.ZipFile(ctx.path) as package:
+            book = ET.fromstring(package.read("xl/workbook.xml"))
+            sheets = {i: s.get("name", "") for i, s in enumerate(book.findall("{*}sheets/{*}sheet"))}
+            entries = book.findall("{*}definedNames/{*}definedName")
+            witnesses = _query_name_witnesses(package, book, sheets, entries)
+    except (KeyError, OSError, zipfile.BadZipFile, ET.ParseError) as exc:
+        ctx.add("A-UNREADABLE", "error", f"could not read defined names from xl/workbook.xml ({exc})",
+                "open the workbook in Excel and save it as .xlsx")
+        return
+
+    fix = ("replace uses of the name with an explicit sheet-and-cell reference such as raw_sales!$A$2:$F$73 "
+           "and delete the name. Setting product: excel exempts the workbook from this rule.")
+    for entry in entries:
+        name = entry.get("name", "")
+        value = entry.text or ""
+        local_id = entry.get("localSheetId")
+        scope = "workbook"
+        if local_id is not None:
+            try:
+                scope = sheets[int(local_id)]
+            except (KeyError, ValueError):
+                scope = f"localSheetId={local_id}"
+        scope_label = "workbook" if local_id is None else f"sheet {scope!r}"
+        message = (f"defined name {name!r} ({scope_label}) has value {value!r} "
+                   f"for product {ctx.product} ({ctx.product_source})")
+        data = {"name": name, "scope": scope, "value": value, "product": ctx.product,
+                "product_source": ctx.product_source}
+        if name.casefold() in {"_xlnm.print_area", "_xlnm.print_titles", "_xlnm._filterdatabase"}:
+            reason = "reserved name"
+        elif len(entry) == 0 and "#REF!" not in value.upper() and _NAME_LITERAL.fullmatch(value.strip()):
+            reason = "literal constant"
+        elif entry in witnesses:
+            table = witnesses[entry]
+            reason = "query result created by the application"
+            message += (f", table part {table['table_part']!r}, query table {table['query_table_name']!r}, "
+                        f"connection id {table['connection_id']!r}")
+        else:
+            ctx.add("X-SHEETS-NAME", "error", message + ". Google Sheets cannot trace precedents and dependents "
+                    "through named ranges. Setting product: excel exempts the workbook from this rule.", fix, data=data)
+            continue
+        ctx.add("X-SHEETS-NAME", "info", f"{message} ({reason}, allowed)",
+                "Keep this name. For a disallowed name, " + fix, data=data)
+
+
 def _workbook_rules(ctx: _Ctx) -> None:
     wb = ctx.wb
+    if ctx.want("X-SHEETS-NAME") and ctx.product != "excel":
+        _sheets_name_rules(ctx)
     if ctx.want("S-MERGED"):
         for s in ctx.worksheets():
             if s.name in ctx.raw_sheets or not s.merged:
@@ -2709,7 +2881,8 @@ FAMILIES: tuple[tuple[str, Callable[[_Ctx], None], frozenset[str]], ...] = (
     ("value", _value_rules, frozenset({"V-ERROR", "V-NOT-RECALC", "V-INPUT-RANGE"})),
     ("no-value", _no_value_rules, frozenset({"V-NO-VALUE"})),
     ("style", _style_rules, frozenset({"S-FONT", "S-SIZE", "S-FILL", "S-FONTCOLOR", "S-BOLD", "S-NUMFMT", "S-CF"})),
-    ("workbook", _workbook_rules, frozenset({"S-MERGED", "S-HIDDEN", "W-CALCMODE", "W-ITERATE", "X-FEATURE"})),
+    ("workbook", _workbook_rules, frozenset({"S-MERGED", "S-HIDDEN", "W-CALCMODE", "W-ITERATE", "X-FEATURE",
+                                            "X-SHEETS-NAME"})),
 )
 
 
@@ -2761,10 +2934,11 @@ def audit_workbook(path: str | Path, *, strict: bool = False, depth_limit: int |
     spec_data = _spec_json(spec, wb.path, manifest, report)
     dct = _load_dictionary(dictionary, model_root, (spec_data or {}).get("dictionary") if spec_data else None, use)
     settings = _settings({"depth_limit": depth_limit, "length_limit": length_limit}, spec_data, manifest, dct)
-    prod = _product(product, spec_data, manifest, model_root)
+    prod, product_source = _product_and_source(product, spec_data, manifest, model_root)
     raw = _raw_sheets(wb, manifest, raw_sheets)
-    ctx = _Ctx(path=wb.path, wb=wb, report=report, settings=settings, product=prod, dictionary=dct,
-               manifest=manifest, model_root=model_root, raw_sheets=raw, selected=selected, spec_data=spec_data)
+    ctx = _Ctx(path=wb.path, wb=wb, report=report, settings=settings, product=prod, product_source=product_source,
+               dictionary=dct, manifest=manifest, model_root=model_root, raw_sheets=raw, selected=selected,
+               spec_data=spec_data)
     if manifest:
         ctx.manifest_sheets = {s["name"] for s in manifest.get("sheets", [])}
     else:

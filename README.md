@@ -19,10 +19,10 @@ to ask this question. If the assistant cannot run commands locally, it provides
 the commands for you to run.
 
 The choices are Codex, Claude Code, GitHub Copilot CLI, Gemini CLI, and OpenCode.
-None installs no CLI and disables Max's multi-agent runner while leaving your
-current single-agent workflow available. OpenCode is currently solo-only in the
-bundled system; Gemini's conductor adapter is experimental. A selected CLI does
-not automatically supply every role required by a job.
+None installs no CLI and disables the multi-agent runner while leaving your
+current single-agent workflow available. Only Codex and Claude Code run
+conductor seats; OpenCode, Gemini CLI and GitHub Copilot CLI have no conductor
+adapter. A selected CLI does not automatically supply every role required by a job.
 
 The installer creates `01.PROJECT` and `10.OPERATION`, the operations dashboard and switch,
 empty project controls, and the five core workflows: `start-project`, `project-complete`,
@@ -39,7 +39,7 @@ through its approved software channel; this installer does not change execution 
 
 ### New computer: one command from the extracted ZIP
 
-No Max-system folders need to exist. The clean installer creates the local hub and all missing
+No hub folders need to exist. The clean installer creates the local hub and all missing
 parent folders; it does not migrate or copy a personal workspace from another PC.
 
 1. Download the ZIP from the [latest release](https://github.com/hchoi41/agentsetup/releases/latest)
@@ -161,8 +161,11 @@ computer, configure accounts, or publish anything.
 The clean-install test also covers absent parent folders, an isolated default location,
 empty-folder installation, hidden-file refusal, and the extracted-source Bootstrap route.
 The CLI setup suite simulates package managers in isolated child processes; it never
-installs real provider software. The selection suite checks both actual engine
-entrypoints with fake tools, proving disabled choices stop before provider calls.
+installs real provider software. The selection suite still targets the retired
+launchers; the engine `python -m tikitaka run` now runs the same guard
+(`scripts/Assert-AgentCliSelection.ps1`) before any provider call, covered by the
+engine's own tests (`tests/tikitaka/`). Retargeting `tests/install/Test-AgentSelection.ps1`
+at the Python runner is open.
 
 ---
 
@@ -177,39 +180,43 @@ entrypoints with fake tools, proving disabled choices stop before provider calls
 | `AGENT_TARGETS.json` | Which agents get the skills, and how (junction vs generated adapter) |
 | `governance/` | `PROJECT_GOVERNANCE.md`, `CLAUDE.md`, orchestration + ingestion protocols |
 | `template/` | The v5 folder scaffold a new hub is built from |
-| `skills/` | Canonical unpacked skill sources — each a `SKILL.md` |
+| `skills/` | Standalone skill sources — each a `SKILL.md`. Includes `6-sigma`: tests a process of substeps by simulation and by runs on dummy inputs, snapshots each substep's output and reports where errors concentrate and whether they are systematic or random; ships its worked example |
 | `scripts/` | `sync_agent_adapters.ps1`, memory layer, hub health checks |
 | `orchestrate/` | The multi-LLM conductor: engine, README, generic gate, diagrams |
 | `tests/` | Memory-layer pytest and disposable Windows installer verification |
 | `global_instructions/` | Standalone global fallback for when no project folder is mounted |
-| `plugins/` | Claude Code plugins: `plugins/query-trail` (auditable BigQuery query checker: one question answered with SQL, every step a file, code decides pass/fail, the human decides at named gates; load with `claude --plugin-dir plugins/query-trail`; its README is the manual; the test suite stays with the source project) |
+| `plugins/` | Claude Code plugins: `plugins/query-trail` (auditable BigQuery query checker: one question answered with SQL, every step a file, code decides pass/fail, the human decides at named gates; load with `claude --plugin-dir plugins/query-trail`; its README is the manual; the test suite stays with the source project); `plugins/visual-animal` (three skills: `learn-visual-animal` outlines any source in the order people follow best and draws it as one HTML page when asked; `drawio-drill-updown` builds draw.io diagrams one sheet per abstraction level; `untangle-data` traces what an Excel or SQL field is built from and where it is used; install with `claude plugin install visual-animal@agentsetup`; third-party MIT parts are listed in its `NOTICE.md`). |
+| `plugins/workworkwork/` | Includes `recycler` and the four skills copied into `template/skills/` (`start-project`, `project-complete`, `operationalize`, `projectify`). Install with `/plugin install workworkwork@agentsetup`. |
+| `plugins/in-sync/` | Includes `cloud-sync`, `session-handoff`, `session-resume`, `session-wrap-up`, and `brain-sync`. Install with `/plugin install in-sync@agentsetup`. |
+| `plugins/agent-setup/` | Includes `agentsetup-sync` and `setup-agents`. Install with `/plugin install agent-setup@agentsetup`. |
+| `plugins/crystal-clear/` | Includes `keep-it-simple-stupid`, `kiss`, `minto-pass`, `tidy-lists`, `write-analytical-style`, and `declutter-nested-list-flowy`. Install with `/plugin install crystal-clear@agentsetup`. |
+| `plugins/rule-of-thumb-model/` | Spreadsheet models the rule-of-thumb way (its README is the manual). Install with `/plugin install rule-of-thumb-model@agentsetup`. |
+
+Before running a `/plugin install` command, add the marketplace once with `/plugin marketplace add hchoi41/agentsetup`.
 
 ---
 
 ## The orchestrate conductor
 
-`orchestrate/Orchestrate.ps1` runs a config-driven "tiki-taka" loop with locked roles:
+`orchestrate/tikitaka/` is the engine that runs a "tiki-taka" job: a builder makes the change,
+accuracy reviewers and a cold reviewer check it against its specification, and a judge decides
+each finding and agrees each gate. The seats (agent, model and effort for each role) come from a
+preset or the job's input file, never from the code.
 
-| LLM | Role |
-|---|---|
-| **Codex** | Maker (writes/fixes) + Red-team (review #1) |
-| **Copilot** | Reviewer #2 + tie-break input + end-of-run bug tracker |
-| **Claude** | Conductor + Referee (fires only on disagreement) |
+The old launchers `orchestrate/Orchestrate.ps1` and `orchestrate/Orchestrate2.ps1` are retired.
+They are kept only as stubs that say so, and `orchestrate/configs/_template_code_job.json` is a
+retired template with placeholders.
 
-```
-MAKE → GATE (deterministic) → RED-TEAM + REVIEW → REFEREE (on tie) → APPROVE or FIX → next
-```
-
-The hub root resolves at run time — `config.hub` → `-HubRoot` → `$env:AGENT_HUB_ROOT` → the
-script's own folder. This package stores the engine inside `orchestrate/`, so pass the hub
-explicitly when no environment setting is used. From the installed hub root:
+For now, jobs are conducted by hand under the role charter. Once the preset trial passes, a job
+runs from the installed hub's `orchestrate` folder with:
 
 ```powershell
-.\orchestrate\Orchestrate.ps1 -HubRoot $PWD.Path -Config .\orchestrate\configs\_template_code_job.json -DryRun
+cd orchestrate
+python -m tikitaka run --config job.json
 ```
 
-The bundled config is a starting template; fill in the task and plan before a real run.
-No machine-specific paths are baked in. See `orchestrate/README.md`.
+The engine manual is `orchestrate/tikitaka/README.md`. It covers the job file, the run
+directory, the validators and the other commands.
 
 ---
 
@@ -229,7 +236,7 @@ local hub → private curated store → reviewed release branch → pull request
 ```
 
 Materialize only the manifest allowlist, require all source entries and the exact file inventory,
-then validate and review the full delta before committing. Follow `skills/agentsetup-sync`,
+then validate and review the full delta before committing. Follow `plugins/agent-setup/skills/agentsetup-sync`,
 Direction A, for explicit curated `STAGED` bindings and the PR procedure. The optional publisher
 `-DryRun` scan supplements those checks; its real mode resets and wipes a disposable mirror and
 must not target the prepared release checkout. `-NoPush` still performs those destructive steps.

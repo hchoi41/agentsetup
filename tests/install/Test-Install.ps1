@@ -180,10 +180,10 @@ New-Item -ItemType Directory -Path $legacyHub | Out-Null
 Copy-Item -LiteralPath (Join-Path $SourceRoot 'template/AGENTS.md') -Destination (Join-Path $legacyHub 'AGENTS.md')
 Run-Install '17c-legacy-no-choice-upgrade' $legacyHub $SourceRoot @('-CopyAdapters')
 Assert (-not (Test-Path -LiteralPath (Join-Path $legacyHub '00.ABOUT/AGENT_CLI_SETUP.json'))) 'existing hub without selection keeps legacy behavior on upgrade'
-$orchestrateOutput=& pwsh -NoProfile -File (Join-Path $dest 'orchestrate/Orchestrate.ps1') -HubRoot $dest -Config (Join-Path $dest 'orchestrate/configs/_template_code_job.json') -DryRun 2>&1
+$orchestrateOutput=& pwsh -NoProfile -File (Join-Path $dest 'orchestrate/Orchestrate.ps1') 2>&1
 $orchestrateCode=$LASTEXITCODE
 $orchestrateOutput | Set-Content -LiteralPath (Join-Path $FixtureRoot '17-orchestrate-dryrun.log') -Encoding utf8
-Assert ($orchestrateCode -eq 0 -and ($orchestrateOutput -join "`n") -match 'DRY RUN') 'documented orchestrate path works with explicit installed hub root'
+Assert ($orchestrateCode -ne 0 -and ($orchestrateOutput -join "`n") -match 'is retired') 'retired legacy launcher stub exits non-zero with its retirement line'
 Assert (-not (Test-Path -LiteralPath (Join-Path $dest '_orchestrate'))) 'orchestrate dry run launches no jobs and writes no run directory'
 
 $bootstrap7Target=Join-Path $FixtureRoot 'bootstrap7 dry run'

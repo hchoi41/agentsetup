@@ -713,7 +713,8 @@ def test_v8_rule_entries_are_listed_with_their_family() -> None:
 
 
 def test_every_rule_has_a_source_and_a_test() -> None:
-    text = Path(__file__).read_text(encoding="utf-8")
+    here = Path(__file__)
+    text = here.read_text(encoding="utf-8") + "\n" + here.with_name("test_sheets_names.py").read_text(encoding="utf-8")
     for rid, info in audit.RULES.items():
         assert info.source and info.title and info.severity in common.SEVERITIES, rid
         assert f'"{rid}"' in text, f"no test names {rid}"

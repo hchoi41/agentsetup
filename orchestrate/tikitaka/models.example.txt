@@ -1,0 +1,4 @@
+# Example models table. The real models.txt lives in the settings root and belongs to the user.
+# display name | cli | value
+Authoring Model | codex | model-alpha # example-model-id
+Review Model | claude | model-beta # example-model-id

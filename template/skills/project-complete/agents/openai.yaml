@@ -1,0 +1,6 @@
+interface:
+  display_name: "project-complete"
+  short_description: "Close a finished project"
+  default_prompt: "Use $project-complete to do this."
+policy:
+  allow_implicit_invocation: false

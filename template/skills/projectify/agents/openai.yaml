@@ -1,0 +1,6 @@
+interface:
+  display_name: "projectify"
+  short_description: "Turn an operation into a project"
+  default_prompt: "Use $projectify to do this."
+policy:
+  allow_implicit_invocation: false

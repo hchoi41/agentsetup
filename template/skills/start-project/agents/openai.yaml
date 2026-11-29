@@ -1,0 +1,6 @@
+interface:
+  display_name: "start-project"
+  short_description: "Scaffold a new project"
+  default_prompt: "Use $start-project to do this."
+policy:
+  allow_implicit_invocation: false

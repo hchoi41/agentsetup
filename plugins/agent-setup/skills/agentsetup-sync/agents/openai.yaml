@@ -1,0 +1,6 @@
+interface:
+  display_name: "agentsetup-sync"
+  short_description: "Publish or install the agent setup"
+  default_prompt: "Use $agentsetup-sync to do this."
+policy:
+  allow_implicit_invocation: false

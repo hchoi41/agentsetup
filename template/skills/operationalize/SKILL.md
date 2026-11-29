@@ -1,6 +1,7 @@
 ---
 name: operationalize
 description: "Turn a project into an operation: move its folder from 01.PROJECT to 10.OPERATION, turn its recipe into the standing procedure for each cycle, set its cadence and runner, give it an ON/OFF switch on the operations dashboard, and update PROJECT_INDEX.md. Use this skill whenever the user says 'operationalize', 'turn this project into an operation', 'make this an operation', 'make this recurring', 'this is ongoing now', 'run this every week', 'run this every month', 'put this on a schedule', 'keep this running', or any indication that one-time work has become maintenance or a repeating cycle. Closing a finished project is project-complete, not this skill. Always use this skill for the conversion — do not move a project into 10.OPERATION or add a dashboard row by hand without running this ceremony first."
+disable-model-invocation: true
 ---
 
 # Operationalize Ceremony
@@ -27,6 +28,23 @@ An operation is a **switch**. `10.OPERATION/OPERATIONS_DASHBOARD.md` lists every
 `20261017_build_weekly_digest` becomes `build_weekly_digest_20261017_v0.01`. Preserve the original creation date and semantic name unless the user also authorizes a semantic rename. The version belongs to the operation definition, not each run: deliberate revisions advance by one hundredth (`v0.09` → `v0.10`, `v0.99` → `v1.00`); routine cycles do not.
 
 Use the bundled `scripts/operation_name.ps1` (or the identical workspace helper), which calculates names without moving or writing anything. Record creation date, current operation folder/version, previous operation folder if any, and source project folder in an `## Operation identity` section in `20.PROCESS/RECIPE.md` and the conversion RAM. Keep this lineage when projectifying. The registry canonical slug stays unchanged; folder names are paths/aliases, not new identities.
+
+## Folder policy for conversions and revisions
+
+Resolve each helper independently by running it. Skip directory listings and file reads during helper resolution. Before running a command, replace `<this skill's folder>` with the absolute path shown as “Base directory for this skill” when the skill loads. Use forward slashes. Run one command per call from the workspace root, with no shell variables, `cd` or `&&` chains.
+For the checker, first run `python "<this skill's folder>/../../scripts/check_folder_policy.py" --help`. Only if Python reports that the script file does not exist, run `python "scripts/check_folder_policy.py" --help`.
+For the builder, first run `python "<this skill's folder>/../../scripts/build_address_index.py" --help`. Only if Python reports that the script file does not exist, run `python "scripts/build_address_index.py" --help`.
+In later commands, use the directory where that helper's `--help` succeeded for `<scripts>`. Tell the user a helper is missing only if both calls report that its script file does not exist. For any other error, report the error as returned.
+
+After `scripts/operation_name.ps1` calculates the destination and before presenting it for approval, run `python "<scripts>/check_folder_policy.py" propose "<new root>" --from "<old root>"`. A listed root keeps its exemption through conversion or revision when the slug and original date both match. A changed slug or date is a new root for the caps. Allow at most 40 characters for the whole new name and 25 for the slug before `_{YYYYMMDD}_v`, counting the type words, name and joining underscores. If over either cap without an exemption, shorten the slug, tell the user and propose again before the move.
+
+Before creating any other file or folder, propose its path, including any new `10.OPERATION/` container, staging folders and layout folders. Report full-path and applicable nested-run warnings and proceed. With no checker, verify the exemption and lengths by hand, warn above 240 characters of absolute path, apply the governance run warning and write the descriptions and any designated layout by hand.
+
+After a successful move and before restarting runners:
+
+- Carry existing descriptions forward. Set the root `FOLDER.md` status to `operation` and update its key paths. Supply any missing root or `20.PROCESS` description with one or two lines of purpose, status and key paths. Carry `10.INPUT` and `30.OUTPUT` intact. Stage missing or revised descriptions for either protected folder at `<root>/20.PROCESS/folder_md_awaiting_max/<subfolder>/FOLDER.md` for the user. Report each staged destination as `awaiting the user`.
+- Keep the address workbook with the folder. If absent, run `python "<scripts>/build_address_index.py" backfill "<root>"` to create the base only, without overwriting. Record the current workbook path in the conversion or revision RAM, or a to-do if the workbook and builder are both missing.
+- Keep any existing data-analysis layout. Only when the user says the work is data analysis, use `python "<scripts>/check_folder_policy.py" data-layout "<root>/20.PROCESS"` to supply missing `Static/Sandbox`, `Static/Live`, `Connected/Sandbox` and `Connected/Live` folders with `FOLDER.md` in both parents and all four children. Static holds saved extracts, Connected uses live connections, Sandbox holds trials and Live holds only actual output.
 
 ## Ceremony Steps
 

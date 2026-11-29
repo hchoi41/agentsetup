@@ -1,0 +1,6 @@
+interface:
+  display_name: "cloud-sync"
+  short_description: "Publish a project to its cloud counterpart"
+  default_prompt: "Use $cloud-sync to do this."
+policy:
+  allow_implicit_invocation: false

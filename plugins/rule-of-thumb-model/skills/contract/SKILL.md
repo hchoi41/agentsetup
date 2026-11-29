@@ -41,6 +41,9 @@ command too. Then `<SKILL_DIR>/references/column-contract.md` (what a contract h
      reads them, and counts toward the 100-character formula length limit. A name longer than 12 characters gets
      the note N-NAME. To use a shorter name, propose the table under that name and move the first name's files away
      with `ROTM contract remove MODEL --table <t>` (step 9);
+   - keep the contract's `excel_table` name `tbl_raw_<t>` for every product. For `sheets` and `both`, refer to
+     the raw cells by address, for example `raw_sales!$A$2:$F$73`. Google Sheets cannot trace precedents and
+     dependents through a named range. An `excel` model may keep named ranges.
    - a column named `row`, `in_raw`, `dup_key` or `dup`, or `<c>_null` where `<c>` is another column that gets a
      null flag (a number, integer, date or datetime column that may be empty), has the name of a helper column
      build adds. Propose prints the note N-HELPER-NAME with the suggested destination name `<name>_src` and lists

@@ -1,0 +1,6 @@
+interface:
+  display_name: "recycler"
+  short_description: "Free disk space: remove regenerable harness output on an approved list"
+  default_prompt: "Use $recycler to do this."
+policy:
+  allow_implicit_invocation: false

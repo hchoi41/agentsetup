@@ -1,6 +1,7 @@
 ---
 name: start-project
 description: "Scaffold a new project (one-time work with a firm deadline): create its folder under 01.PROJECT with 10.INPUT, 20.PROCESS and 30.OUTPUT, register it in PROJECT_INDEX.md and PROJECT_REGISTRY.json, scan for existing artifacts and earlier recipes, and create the initial RAM. Use this skill whenever the user says 'start a project', 'create a project', 'new project', 'this is a project', 'a project is created', 'let's make this a project', 'spin up a project', 'project for this', 'these belong together as a project', 'this is one unit of idea', 'initiate project', 'crate project', 'make project', or any indication that a body of work should be tracked as a formal project. Also trigger when the user groups multiple artifacts under a shared concept and implies project-level tracking. To turn an existing operation into a project, use projectify instead. Always use this skill for project creation — do not create project folders, index entries, or RAM manually without running this ceremony first."
+disable-model-invocation: true
 ---
 
 # Start Project Ceremony
@@ -16,7 +17,7 @@ A **project** is a one-time endeavor with a firm deadline. An **operation** is o
 
 ## Model Recommendation
 
-This ceremony is procedural — it follows a fixed sequence of file reads, folder creation, and structured writes. It does not require deep reasoning or complex synthesis. **Use Sonnet** (or the latest equivalent) when delegating this to a subagent. Opus is unnecessary here and costs more for no benefit. If running in the current session rather than as a subagent, this note serves as a record of the user's preference.
+This ceremony is procedural — it follows a fixed sequence of file reads, folder creation, and structured writes. It does not require deep reasoning or complex synthesis. **Use a smaller, faster model from your preset** (or the latest equivalent in that preset) when delegating this to a subagent. A larger model is unnecessary here and costs more for no benefit. If running in the current session rather than as a subagent, this note serves as a record of the user's preference.
 
 ## Why This Exists
 
@@ -37,7 +38,7 @@ This ceremony ensures every new project starts with the full infrastructure in p
 
 ### Step 0: Check the Layout
 
-`01.PROJECT/` must exist at the workspace root. If it is missing, stop and tell the user: the workspace is not on the project-first layout. Do not create `01.PROJECT/` yourself — a new workspace is scaffolded with `deploy_new_project.ps1`, and an older one is moved over with `migrate_layout.py` (see `Legacy paths` in `PROJECT_GOVERNANCE.md`).
+`01.PROJECT/` must exist at the workspace root. If it is missing, stop and tell the user: the workspace is not on the project-first layout. Do not create `01.PROJECT/` yourself — a new workspace is scaffolded with `deploy_new_project.ps1`; for an older workspace, see `Legacy paths` in `PROJECT_GOVERNANCE.md`.
 
 ### Step 1: Determine the Project Identity
 
@@ -57,7 +58,16 @@ Before proposing a name, list the folders already in `01.PROJECT/` and `10.OPERA
 - No trailing periods or trailing spaces
 - No reserved Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`)
 - Folder names are always in English
-- If the resulting path would be excessively long (folder name > ~60 characters), shorten the slug while keeping the meaning clear
+- A new root name is at most 40 characters. Its slug, everything after `YYYYMMDD_`, is at most 25. Count `type1`, `type2`, `name` and the joining underscores. A project being formalized in its existing root keeps its name.
+
+Resolve each helper independently by running it. Skip directory listings and file reads during helper resolution. Before running a command, replace `<this skill's folder>` with the absolute path shown as “Base directory for this skill” when the skill loads. Use forward slashes. Run one command per call from the workspace root, with no shell variables, `cd` or `&&` chains.
+For the checker, first run `python "<this skill's folder>/../../scripts/check_folder_policy.py" --help`. Only if Python reports that the script file does not exist, run `python "scripts/check_folder_policy.py" --help`.
+For the builder, first run `python "<this skill's folder>/../../scripts/build_address_index.py" --help`. Only if Python reports that the script file does not exist, run `python "scripts/build_address_index.py" --help`.
+In later commands, use the directory where that helper's `--help` succeeded for `<scripts>`. Tell the user a helper is missing only if both calls report that its script file does not exist. For any other error, report the error as returned.
+
+Run `python "<scripts>/check_folder_policy.py" propose "<root>"` on the proposed root and again if the name changes. If either cap is exceeded on a new root, shorten the slug, tell the user the revised name and propose again. Create only a name that passes both caps. Before creating any other file or folder, propose its path too, including folders the staging and layout steps will create. Report full-path and applicable nested-run warnings and proceed. With no checker, count the name and slug by hand, check new absolute paths against 240 characters and apply the governance run warning by hand.
+
+Use the known kind of work for the address index. If unknown, ask one question: “Is this an investigation, a build or an operation?” Mark the work as data analysis only when the user says it is data analysis.
 
 Present the suggestion to the user:
 
@@ -88,6 +98,10 @@ Present the plan in this format:
 > - **Goal:** {one-line objective inferred from context}
 > - **Deadline:** {YYYY-MM-DD}
 > - **Folder:** `01.PROJECT/{folder_name}/` with `10.INPUT/`, `20.PROCESS/`, `30.OUTPUT/`
+> - **Name check:** {root length}/40 and {slug length}/25, or existing exempt root. {Any warnings}
+> - **Folder descriptions:** root, `10.INPUT` and `20.PROCESS`. Stage `30.OUTPUT/FOLDER.md` under `20.PROCESS/folder_md_awaiting_max/30.OUTPUT/` for the user.
+> - **Address index:** `20.PROCESS/{YYYYMMDD}_{artifact_prefix}_address_index_v1.xlsx` for {kind of work}. Record its path in RAM.
+> - **Data-analysis layout:** {user designated data analysis — Static and Connected, each with Sandbox and Live under `20.PROCESS/`; otherwise no new layout}
 > - **Registry:** will add entry to PROJECT_REGISTRY.json and PROJECT_INDEX.md
 > - **Initial RAM:** `12.MEMORY_RAM/{YYYYMMDD}_{artifact_prefix}_ram_v1.md`
 > - **Artifact prefix:** `{artifact_prefix}` (date-free; the artifact date comes first)
@@ -174,6 +188,12 @@ Create `01.PROJECT/{folder_name}/` and, inside it:
 - `30.OUTPUT/`
 
 Skip creation for any folder that already exists.
+
+After creating the folders, write `FOLDER.md` in the root, `10.INPUT` and `20.PROCESS`. Give each folder one or two lines of purpose, its status and its key paths. Preserve existing descriptions that are current. For `30.OUTPUT`, stage a missing or revised description at `<root>/20.PROCESS/folder_md_awaiting_max/30.OUTPUT/FOLDER.md` for the user to place. The checker reports the staged destination as `awaiting the user`.
+
+For every new root, even for one session, run `python "<scripts>/build_address_index.py" init "<root>" --kind <investigation|build|operation>` with the kind from Step 1. When formalizing an existing root, keep its workbook or use `backfill "<root>"` with the same builder if it has none. Record the actual workbook path in the Step 6 RAM. If the builder is unavailable and the workbook is missing, record its creation as a RAM to-do.
+
+Only for user-designated data analysis, run `python "<scripts>/check_folder_policy.py" data-layout "<root>/20.PROCESS"`. This creates `Static/Sandbox`, `Static/Live`, `Connected/Sandbox` and `Connected/Live` with descriptions in both parents and all four children. Static holds saved extracts and Connected uses live connections. Sandbox holds trials and Live holds only actual output. If the checker is unavailable, create the designated layout and write its descriptions by hand. Exclude files created in this step from Step 4's count of pre-existing artifacts.
 
 ### Step 4: Scan for Existing Artifacts
 
@@ -279,7 +299,10 @@ Present a concise summary:
 
 - Project name and folder name
 - Deadline
-- Folders created (or already existed)
+- Folders created (or already existed), root and slug lengths, and any creation warnings
+- `FOLDER.md` locations and the protected destination awaiting the user, if staged
+- Address-index kind and workbook path, or the to-do recorded in RAM
+- Data-analysis designation and layout created or retained, if applicable
 - Artifacts found (count and brief list)
 - Earlier recipes of the same kind (count and paths), if any
 - PROJECT_INDEX.md updated
@@ -300,10 +323,10 @@ Keep it short. The user just declared a project — they want to see it's set up
 - **User provides a name with spaces or mixed case:** Convert to `snake_case`.
 - **User provides a non-English name:** Convert to an English `snake_case` equivalent. Confirm with the user before proceeding.
 - **User provides a name with illegal characters:** Strip or replace them silently. Mention what you changed.
-- **Folder name would exceed ~60 characters:** Shorten the slug, keeping the meaning clear. Confirm with the user.
+- **New root over 40 characters or slug over 25:** Shorten only the slug, tell the user and repeat `propose` before creation. A path or run warning alone allows creation.
 - **Slug collision with existing project:** Alert the user. Options: rename, merge, or abort.
 - **Loose files sit at the root of `01.PROJECT/` (not in any project folder):** If the conversation makes clear these belong to the new project, note them in the RAM under "Unresolved Questions" as candidates to move. Do not move files without user confirmation — they may have been deliberately placed at root level.
 - **User says "this is a project" with no prior context:** Create the scaffold with minimal RAM. Mark objective and status as TBD. A project with infrastructure and sparse RAM is better than artifacts with no tracking.
-- **The project already has a mature folder and possibly existing RAM:** This is a retroactive formalization. Check for existing RAM in `12.MEMORY_RAM/`. If found, do not overwrite — instead, update PROJECT_INDEX and PROJECT_REGISTRY to point at the existing RAM. Only create new RAM if none exists.
+- **The project already has a mature folder and possibly existing RAM:** Check `12.MEMORY_RAM/` and preserve saved versions. Reuse the latest checkpoint if it already records the workbook path or current address-index to-do. Otherwise include that entry in the next checkpoint, starting at v1 only if no RAM exists. Update the project references to the checkpoint in use.
 - **Source material sits outside the project folder (another project's `10.INPUT/`, a folder elsewhere in the workspace):** Only reference paths you can confirm from the conversation, and do not copy or move them without confirmation. If ambiguous, list candidates in the RAM under "Unresolved Questions" rather than guessing.
 - **Locally customized roles or external knowledge vaults:** Read the owning workspace's AGENTS.md and CLAUDE.md before writing. Preserve valid local access restrictions. This ceremony requires the project-first layout; a local role mapping never authorizes bypassing Step 0 or imposing hub folder roles on a separate vault.

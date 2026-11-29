@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="165">
+<metadata>{&quot;input_key&quot;:&quot;01-counter&quot;,&quot;input_summary&quot;:{&quot;currency&quot;:&quot;USD&quot;,&quot;quantity&quot;:&quot;1&quot;,&quot;unit_price&quot;:&quot;425&quot;},&quot;mode&quot;:&quot;actual&quot;,&quot;run_id&quot;:&quot;r0001&quot;,&quot;substep&quot;:&quot;charge&quot;,&quot;substep_input&quot;:{&quot;subtotal_cents&quot;:425},&quot;substep_output&quot;:468}</metadata>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="monospace" font-size="15" fill="black">
+<text x="12" y="23">run_id: &quot;r0001&quot;</text>
+<text x="12" y="42">mode: &quot;actual&quot;</text>
+<text x="12" y="61">substep: &quot;charge&quot;</text>
+<text x="12" y="80">input_key: &quot;01-counter&quot;</text>
+<text x="12" y="99">input_summary: {&quot;currency&quot;:&quot;USD&quot;,&quot;quantity&quot;:&quot;1&quot;,&quot;unit_price&quot;:&quot;425&quot;}</text>
+<text x="12" y="118">substep_input: {&quot;subtotal_cents&quot;:425}</text>
+<text x="12" y="137">substep_output: 468</text>
+</g>
+</svg>

@@ -1,0 +1,6 @@
+interface:
+  display_name: "operationalize"
+  short_description: "Turn a project into an operation"
+  default_prompt: "Use $operationalize to do this."
+policy:
+  allow_implicit_invocation: false

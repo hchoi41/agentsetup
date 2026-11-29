@@ -1,0 +1,7 @@
+{
+  "name": "workworkwork",
+  "version": "0.1.0",
+  "description": "Skills for starting and closing projects, turning recurring work into a project with a deadline, and turning a project into a recurring operation.",
+  "license": "MIT",
+  "keywords": ["projects", "operations", "deadlines", "handoff", "recurring-work"]
+}

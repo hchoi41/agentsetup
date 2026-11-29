@@ -1,6 +1,7 @@
 ---
 name: drawio-drill-updown
-description: Use when asked for a draw.io (.drawio) diagram of how something works, at one or more abstraction levels, or to add a more abstract ("drill up", "too detailed", "one box", "overview") or more detailed ("drill down", "break this down", "show the steps") sheet to an existing .drawio file. Covers systems, procedures, plugins, pipelines, sets and subsets of data, and documents that describe them. Always structures: parts are drawn inside their whole, and the text inside every box is a headline with bullets and sub-bullets. Themes: minimal (default; flowchart shapes, at most 4 colours), bw (black and white), colorful (roles as colours).
+description: >-
+  Use when asked for a draw.io (.drawio) diagram of how something works, at one or more abstraction levels, or to add a more abstract ("drill up", "too detailed", "one box", "overview") or more detailed ("drill down", "break this down", "show the steps") sheet to an existing .drawio file. Covers systems, procedures, plugins, pipelines, sets and subsets of data, and documents that describe them. Always structures: parts are drawn inside their whole, and the text inside every box is a headline with bullets and sub-bullets. Themes: minimal (default; flowchart shapes, at most 4 colours), bw (black and white), colorful (roles as colours).
 ---
 
 # drawio-drill-updown

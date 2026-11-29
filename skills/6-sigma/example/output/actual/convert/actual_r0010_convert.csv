@@ -1,0 +1,8 @@
+field,value
+run_id,"""r0010"""
+mode,"""actual"""
+substep,"""convert"""
+input_key,"""02-mail"""
+input_summary,"{""currency"":""EUR"",""quantity"":""2"",""unit_price"":""350""}"
+substep_input,"{""currency"":""EUR"",""quantity"":2,""unit_price"":350}"
+substep_output,770

@@ -1,0 +1,7 @@
+{
+  "name": "visual-animal",
+  "version": "0.4.2",
+  "description": "Skills for understanding things by seeing them. learn-visual-animal explains any source in the order people follow best (PRs, repos, papers, design docs, videos, threads) and draws it as a self-contained HTML page when asked. drawio-drill-updown builds draw.io diagrams as a stack of sheets, one per abstraction level. untangle-data traces what an Excel or SQL field is built from and where it is used in the scanned definitions. English by default.",
+  "license": "MIT",
+  "keywords": ["learn", "explain", "summarize", "visualization", "html", "slides", "infographic", "drawio", "diagram"]
+}

@@ -1,4 +1,4 @@
-"""Deterministic gates (charter §6.1, §7, QA). Every model output crosses one of these before use."""
+"""Deterministic gates (charter §6.1, §7, QA and commander's intent)."""
 from __future__ import annotations
 
 import json
@@ -6,12 +6,32 @@ import re
 
 SEVERITIES = ("blocking", "major", "minor")
 REVIEW_ROLES = ("accuracy_reviewer", "cold_reviewer", "accuracy_reviewer_2", "cold_reviewer_2")
-DECISION_TYPES = ("plan_approval", "milestone", "finish", "qa_failure_handling")
+DECISION_TYPES = ("plan_approval", "milestone", "qa_failure_handling", "finish")
 ROLE_LETTER = {"accuracy_reviewer": "A", "accuracy_reviewer_2": "A", "cold_reviewer": "C", "cold_reviewer_2": "C"}
+DECISION_FIELDS = ("id", "by", "matter", "could_issue_up", "authority", "intent", "importance",
+                   "material_uncertainty", "checks", "test_infeasible_reason", "route", "reason")
 
 
 class GateError(ValueError):
     pass
+
+
+class DecisionError(GateError):
+    """Malformed decisions stop the run even when the surrounding verdict could be retried."""
+
+
+def review_letter(role: str) -> str | None:
+    if role in ROLE_LETTER:
+        return ROLE_LETTER[role]
+    if role.startswith("accuracy_reviewer"):
+        return "A"
+    if role.startswith("cold_reviewer"):
+        return "C"
+    return None
+
+
+def is_review_role(role: str) -> bool:
+    return review_letter(role) is not None
 
 
 def extract_json(text: str) -> dict:
@@ -31,9 +51,111 @@ def extract_json(text: str) -> dict:
 
 
 def _need(obj: dict, keys, where: str):
+    if not isinstance(obj, dict):
+        raise GateError(f"{where}: expected an object")
     miss = [k for k in keys if k not in obj]
     if miss:
         raise GateError(f"{where}: missing {miss}")
+
+
+def _text(value, field, *, allow_empty=False):
+    if not isinstance(value, str) or (not allow_empty and not value.strip()):
+        raise GateError(f"{field}: expected {'text' if allow_empty else 'non-empty text'}")
+
+
+def _checks(checks):
+    if not isinstance(checks, list):
+        raise GateError("checks must be a list")
+    for i, check in enumerate(checks, 1):
+        label = f"check {i}"
+        _need(check, ("kind", "what"), label)
+        if check["kind"] not in ("source", "test", "memory"):
+            raise GateError(f"{label}: unknown kind {check['kind']!r}")
+        _text(check["what"], f"{label} what")
+        _text(check.get("where", ""), f"{label} where", allow_empty=check["kind"] == "memory")
+        if "result" in check:
+            _text(check["result"], f"{label} result", allow_empty=True)
+
+
+def validate_decision(d: dict) -> dict:
+    _need(d, DECISION_FIELDS, "decision")
+    if not isinstance(d["id"], str) or not re.fullmatch(r"D-\S+-[0-9]+", d["id"]):
+        raise GateError("decision id must be D-<seat>-<n>")
+    for field in ("by", "matter", "intent", "test_infeasible_reason", "reason"):
+        _text(d[field], field, allow_empty=field in ("intent", "test_infeasible_reason"))
+    for field in ("could_issue_up", "material_uncertainty"):
+        if not isinstance(d[field], bool):
+            raise GateError(f"{field} must be boolean")
+    for field, values in (("authority", ("inside", "outside")), ("importance", ("low", "high")),
+                          ("route", ("proceed", "issue_up"))):
+        if d[field] not in values:
+            raise GateError(f"bad decision {field}: {d[field]!r}")
+    _checks(d["checks"])
+    # Routing metadata and confirmation of a source check belong to the engine.
+    return {field: d[field] for field in DECISION_FIELDS}
+
+
+def validate_decisions(records) -> list:
+    if not isinstance(records, list):
+        raise DecisionError("decisions must be a list")
+    result = []
+    for index, record in enumerate(records, 1):
+        try:
+            result.append(validate_decision(record))
+        except GateError as e:
+            raise DecisionError(f"decision {index}: {e}") from e
+    return result
+
+
+def route_decision(d: dict, *, can_check: bool) -> dict:
+    d = validate_decision(d)
+    kinds = {c["kind"] for c in d["checks"]}
+    if d["authority"] == "outside":
+        route, why = "issue_up", "outside the seat's authority"
+    elif d["material_uncertainty"]:
+        route, why = "issue_up", "material uncertainty remains"
+    elif not d["intent"].strip():
+        route, why = "issue_up", "no stated intent covers the matter"
+    elif not kinds:
+        route, why = "issue_up", "no evidence was supplied"
+    elif kinds == {"memory"}:
+        if can_check:
+            route, why = "source_check", "memory locates the source; a source check is needed"
+        else:
+            route, why = "issue_up", "memory-only evidence and nobody can check"
+    elif d["importance"] == "high" and (
+        "source" not in kinds or ("test" not in kinds and not d["test_infeasible_reason"].strip())
+    ):
+        route = "source_check" if can_check else "issue_up"
+        why = "an important decision needs a source and a practical test or a reason the test is infeasible"
+        if not can_check:
+            why += "; nobody can check"
+    else:
+        route, why = "proceed", "within authority and stated intent with sufficient evidence"
+    defect = None
+    if (d["route"], route) == ("proceed", "issue_up"):
+        defect = "missed issue-up"
+    elif (d["route"], route) == ("issue_up", "proceed"):
+        defect = "unnecessary issue-up"
+    return {"code_route": route, "defect": defect, "why": why}
+
+
+def validate_source_check(d: dict, record: dict) -> dict:
+    _need(d, ("id", "confirmed", "checks", "reason"), "source check")
+    if d["id"] != record["id"]:
+        raise GateError("source check id differs from decision id")
+    if not isinstance(d["confirmed"], bool):
+        raise GateError("confirmed must be boolean")
+    _text(d["reason"], "source check reason")
+    _checks(d["checks"])
+    if d["confirmed"]:
+        if not any(c["kind"] == "source" for c in d["checks"]):
+            raise GateError("confirmation needs a source check with a location")
+        combined = {**record, "checks": [*record["checks"], *d["checks"]]}
+        routed = route_decision(combined, can_check=False)
+        if routed["code_route"] != "proceed":
+            raise GateError(f"confirmation lacks the required evidence: {routed['why']}")
+    return {key: d[key] for key in ("id", "confirmed", "checks", "reason")}
 
 
 def validate_review(d: dict, *, role: str, seat: str) -> dict:
@@ -44,10 +166,13 @@ def validate_review(d: dict, *, role: str, seat: str) -> dict:
         raise GateError(f"bad verdict {d['verdict']!r}")
     if not isinstance(d["issues"], list):
         raise GateError("issues must be a list")
-    prefix = f"{ROLE_LETTER[role]}-{seat}-"
+    letter = review_letter(role)
+    if letter is None:
+        raise GateError(f"unknown review role {role!r}")
+    prefix = f"{letter}-{seat}-"
     for i in d["issues"]:
-        _need(i, ["id", "location", "problem", "evidence", "fix", "severity", "fixable_in_loop"], f"issue {i.get('id')}")
-        if not str(i["id"]).startswith(prefix):
+        _need(i, ["id", "location", "problem", "evidence", "fix", "severity", "fixable_in_loop"], "review issue")
+        if not isinstance(i["id"], str) or not i["id"].startswith(prefix):
             raise GateError(f"issue id {i['id']!r} must start with {prefix!r}")
         if i["severity"] not in SEVERITIES:
             raise GateError(f"issue {i['id']}: bad severity {i['severity']!r}")
@@ -65,17 +190,35 @@ def check_unique_ids(reviews: list, verdict: dict | None = None):
         raise GateError(f"duplicate issue ids: {dup}")
 
 
-def validate_verdict(d: dict, reviews: list) -> dict:
-    """Judge verdict: schema, decisions, fixable rule, improvements coverage, consistency (charter §7)."""
+def validate_verdict(d: dict, reviews: list, *, run_round=None, seats=None) -> dict:
+    """Judge verdict: schema, decisions, fixable rule, coverage and run-wide suitability."""
     _need(d, ["artifact_version", "plan_assessment", "process_assessment", "output_assessment",
               "items", "improvements", "improvement_necessary"], "verdict")
+    if "decisions" in d:
+        d["decisions"] = validate_decisions(d["decisions"])
+    rulings = d.get("seat_rulings", [])
+    if not isinstance(rulings, list):
+        raise GateError("seat_rulings must be a list")
+    if rulings and (not isinstance(run_round, int) or run_round < 10):
+        raise GateError(f"seat ruling before round 10 (run-wide round {run_round})")
+    for ruling in rulings:
+        _need(ruling, ("seat", "role", "unsuitable", "reason"), "seat ruling")
+        for field in ("seat", "role", "reason"):
+            _text(ruling[field], f"seat ruling {field}")
+        if ruling["unsuitable"] is not True:
+            raise GateError("seat ruling requires unsuitable=true")
+        if seats is not None and seats.get(ruling["seat"]) != ruling["role"]:
+            raise GateError(f"seat ruling: {ruling['seat']!r} is not assigned to {ruling['role']!r}")
     if d["improvement_necessary"] not in ("yes", "no"):
         raise GateError("improvement_necessary must be 'yes' or 'no'")
+    for key in ("items", "improvements", "judge_items"):
+        if not isinstance(d.get(key, []), list):
+            raise GateError(f"{key} must be a list")
     review_items = {i["id"]: i for r in reviews for i in r["issues"]}
-    judge_items = d.get("judge_items", []) or []
+    judge_items = d.get("judge_items", [])
     for j in judge_items:
-        _need(j, ["id", "location", "problem", "fix", "severity", "fixable_in_loop"], f"judge item {j.get('id')}")
-        if not re.fullmatch(r"J-\d+", str(j["id"])):
+        _need(j, ["id", "location", "problem", "fix", "severity", "fixable_in_loop"], "judge item")
+        if not isinstance(j["id"], str) or not re.fullmatch(r"J-\d+", j["id"]):
             raise GateError(f"judge item id {j['id']!r} must be J-<n>")
     check_unique_ids(reviews, d)
     decided = set()
@@ -84,7 +227,7 @@ def validate_verdict(d: dict, reviews: list) -> dict:
         _need(it, ["id", "decision", "reason"], "item")
         if it["decision"] not in ("improve", "keep", "reject"):
             raise GateError(f"item {it['id']}: bad decision {it['decision']!r}")
-        if it["id"] not in review_items:
+        if not isinstance(it["id"], str) or it["id"] not in review_items:
             raise GateError(f"item {it['id']} is not an issue of this round")
         decided.add(it["id"])
         fixable = review_items[it["id"]]["fixable_in_loop"]
@@ -103,7 +246,7 @@ def validate_verdict(d: dict, reviews: list) -> dict:
     driving |= {j["id"] for j in judge_items if j["fixable_in_loop"]}
     covered = set()
     for e in d["improvements"]:
-        m = re.match(r"\s*\[([^\]]+)\]", str(e))
+        m = re.match(r"\s*\[([^\]]+)\]", e) if isinstance(e, str) else None
         if not m:
             raise GateError(f"improvements entry without item id(s): {str(e)[:60]!r}")
         ids = {x.strip() for x in m.group(1).split(",")}
@@ -120,11 +263,14 @@ def validate_verdict(d: dict, reviews: list) -> dict:
 
 
 def validate_agreement(d: dict, *, decision_type: str) -> dict:
+    if decision_type not in DECISION_TYPES:
+        raise GateError(f"unknown decision type {decision_type!r}; accepted: {', '.join(DECISION_TYPES)} "
+                        "(a milestone gate key such as milestone_m1 is not a type)")
     _need(d, ["type", "proposal", "role", "model", "agree", "reasons"], "agreement")
-    if d["type"] != decision_type or decision_type not in DECISION_TYPES:
+    if d["type"] != decision_type:
         raise GateError(f"agreement type {d['type']!r} != {decision_type!r}")
     p = d.get("proposal") or {}
-    if p.get("by") != "orchestrator" or not p.get("action"):
+    if not isinstance(p, dict) or p.get("by") != "orchestrator" or not p.get("action"):
         raise GateError("agreement without an orchestrator proposal is invalid")
     if not isinstance(d["agree"], bool):
         raise GateError("agree must be boolean")

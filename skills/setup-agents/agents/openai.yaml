@@ -1,0 +1,6 @@
+interface:
+  display_name: "setup-agents"
+  short_description: "Set up optional agent CLIs"
+  default_prompt: "Use $setup-agents to do this."
+policy:
+  allow_implicit_invocation: false

@@ -39,6 +39,9 @@ gives no number. This skill measures it:
 - The question: what the model must answer, in the user's words.
 - Raw data: the SQL source (system, tables, filters) or a sample export (CSV) of each raw table.
 - Product: `excel`, `sheets` or `both` (default `both`: only functions that exist in both products).
+  For `sheets` and `both`, use explicit sheet-and-cell references. Google Sheets cannot trace precedents and
+  dependents through named ranges, so `X-SHEETS-NAME` fails even an unused named range. Table names are allowed.
+  An `excel` model may keep named ranges.
   - With `sheets`, a function that only Google Sheets has (for example JOIN, SPLIT or REGEXMATCH;
     `references/functions.md` lists them) cannot be calculated by Excel, so such a model cannot be verified in
     Excel. Prefer the alternative the catalogue names (for JOIN the `&` operator). Build prints `I-SHEETS-ONLY`
