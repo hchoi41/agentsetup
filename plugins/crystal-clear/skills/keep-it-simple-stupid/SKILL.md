@@ -1,6 +1,6 @@
 ---
 name: keep-it-simple-stupid
-description: "Make an output do one thing for one reader. Fix its single purpose, keep in the body only what that purpose needs, move what accuracy requires to an appendix, cut the rest, and remove the notes scattered through the body. Works on any output: prose, code, spreadsheet, HTML, diagram, design. Use when the user says \"apply KISS rule\", \"kiss\", \"keep it simple\", \"한 번에 하나씩\", \"too many things at once\", \"too many notes\", \"주석이 너무 많다\", \"simplify this\", or invokes /keep-it-simple-stupid or /kiss. Alias: kiss."
+description: "Make an output do one thing for one reader. Fix its single purpose, keep in the body only what that purpose needs, move what accuracy requires to an appendix, cut the rest, and remove the notes scattered through the body. Works on any output: prose, code, spreadsheet, HTML, diagram, design. Use when the user says \"apply KISS rule\", \"kiss\", \"keep it simple\", \"한 번에 하나씩\", \"too many things at once\", \"too many notes\", \"주석이 너무 많다\", \"simplify this\", or invokes `/crystal-clear:keep-it-simple-stupid` or `/crystal-clear:kiss` (`/keep-it-simple-stupid` or `/kiss` where the hub copy is installed). Alias: kiss."
 ---
 
 # keep-it-simple-stupid

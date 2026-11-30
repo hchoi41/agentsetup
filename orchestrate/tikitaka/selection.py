@@ -13,6 +13,10 @@ _PS_SINGLE_QUOTES = str.maketrans({q: q * 2 for q in "'\u2018\u2019\u201a\u201b"
 class SelectionError(PreflightError):
     """A selection refusal must also suppress the auditor seat."""
 
+    def __init__(self, message, returncode=1):
+        super().__init__(message)
+        self.returncode = returncode
+
 
 def _ps_literal(value):
     return "'" + str(value).translate(_PS_SINGLE_QUOTES) + "'"
@@ -52,7 +56,8 @@ def check(job, hub: Path | None) -> str:
             required.update(cli for cli in clis if cli in ("claude", "codex"))
         names = ",".join(_ps_literal(cli) for cli in sorted(required))
         command = (f"& {_ps_literal(guard)} -InstallationRoot {_ps_literal(root)} "
-                   f"-HubRoot {_ps_literal(hub)} -RequiredClis @({names})")
+                   f"-HubRoot {_ps_literal(hub)} -RequiredClis @({names}); "
+                   "if ($?) { exit 0 }; if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1")
         result = run_guard(["pwsh", "-NoProfile", "-NonInteractive", "-Command", command])
     except OSError as e:
         raise SelectionError(f"Cannot check agent CLI selection using {guard}: {e}") from e
@@ -60,5 +65,5 @@ def check(job, hub: Path | None) -> str:
     summary = f"Agent CLI selection guard {guard} exited {result.returncode}"
     if result.returncode:
         raise SelectionError(f"{summary}: the saved agent CLI selection does not allow this job\n"
-                             f"{result.stdout.strip()}".rstrip())
+                             f"{result.stdout.strip()}".rstrip(), result.returncode)
     return summary

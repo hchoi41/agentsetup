@@ -1,0 +1,49 @@
+{
+ "_about": "SHA-256 of every version of the retired standalone skill files ever published under skills/ in this repository; the installer treats a hub copy with one of these hashes as unedited.",
+ "files": {
+  "skills/agentsetup-sync/SKILL.md": [
+   "094fedd7344c60b44ed26875ca615520cee54e0ecb909dc136326aa39562e221",
+   "1b315407c83adbca29b833736327d7f085fa21b32a3ff46970b5d4af25eabf9f",
+   "1d58e4e2267febe0ebcc3bee4c9af242c9cebba5cb6d819b8afd95b20db535f4",
+   "b20a7f4f48c7765b1b176067c8740ee19314fe40c98c2478afe21df019c789ad",
+   "bb7861d063e232b9fe54f24c5b7239c3a6af646a12ca0304209eba4e94fee734"
+  ],
+  "skills/declutter-nested-list/SKILL.md": [
+   "e78fc510b5d71227be961e4625301e3413bae50c6d0c4523ef811b7dff8dd96b"
+  ],
+  "skills/declutter-nested-list/agents/openai.yaml": [
+   "b64904c7d4fcc483f7d2285cdde67263bce1159633b6289702306f698fddec9b"
+  ],
+  "skills/keep-it-simple-stupid/SKILL.md": [
+   "2b9bc09b59aaac4102221ab588314ecd1be822628668606a4c50e8caa45ec674"
+  ],
+  "skills/kiss/SKILL.md": [
+   "db0b7402652feceb34aa53e84b292e46fb6f6f84eab7fd5153d3484443f64c64"
+  ],
+  "skills/minto-pass/SKILL.md": [
+   "76562f60f580577f24f41ef2e1b9356f98d9fc444160bc926306323e55c67e3c"
+  ],
+  "skills/session-handoff/SKILL.md": [
+   "2b8229a0ce99d80c48c1ac0482cbefc6dd74d353392362de767d0fe808ce0c95"
+  ],
+  "skills/session-handoff/commands/resume-session.md": [
+   "de50e3c3a9a4d5b1349990cf73b8835342d4f48c62c30984fb463f5e5ec001f9"
+  ],
+  "skills/session-handoff/commands/wrap-up.md": [
+   "d83b0e0f24e2837d20164cecc83d2d9e9d5575f1955965c287f186879ae741f3"
+  ],
+  "skills/session-resume/SKILL.md": [
+   "b40b1ea53ca9b6562455c36f79413ead3b622846b847d0af82aa0e6cd3b75008"
+  ],
+  "skills/session-wrap-up/SKILL.md": [
+   "27173d6d40c650522c751ef01fd60c2f6f435817fff3246414a01493f8d10aeb"
+  ],
+  "skills/tidy-lists/SKILL.md": [
+   "c9308a842eb4daf7d8310c6e5c01728894a031806db83645fa574c37133e5123"
+  ],
+  "skills/write-analytical-style/SKILL.md": [
+   "2664d68a3f3a358fc55efa0d162cf1b72785880cf38af1f0c1cf7c688589b935",
+   "fc005ffbeeb9f4e96371618dc400fac57b09a6f862d5161084d27d9dbe4a7914"
+  ]
+ }
+}

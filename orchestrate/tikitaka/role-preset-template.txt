@@ -11,8 +11,15 @@
 # Empty primary reviewers are recorded as not run. At least one primary reviewer
 # must run. A supplied artifact can cover the first build only. Missing required
 # assignments block the run and go to the conductor. Notes below give each case.
-# Claude reviewer and source_checker seats accept only Read, Glob and Grep.
-# The ultracode effort defaults to all three. The read-only seat reviews directly.
+# Ordinary Claude tool seats can select only Read, Glob and Grep.
+# Ultracode accuracy and cold reviewers also allow Agent and Workflow and default to all five tools.
+# An ultracode source checker defaults to Read, Glob and Grep.
+# tests/tikitaka/test_ultracode_live.py asks an Agent sub-agent and a Workflow step
+# to try Write, Edit, Bash, PowerShell, NotebookEdit, WebFetch and WebSearch.
+# The engine's argv restricts tools only by the allowlist, so refusals from both
+# children show that the list reaches them. Both stream tests check the Agent.
+# Only the persistence-on test reads the step transcript. The other checks
+# workflow delivery with persistence off.
 #
 orchestrator | | |       # Empty uses internal coordination.
 researcher | | |         # Empty skips research.

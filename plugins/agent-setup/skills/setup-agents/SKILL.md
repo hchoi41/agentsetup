@@ -7,7 +7,7 @@ disable-model-invocation: true
 # Agent and CLI onboarding
 
 Start in the AI conversation the user is already using. Read the installed
-`00.ABOUT/AGENT_CLI_ONBOARDING.md` or the release's `START-HERE.md`. CLI installation
+`00.ABOUT/AGENT_CLI_ONBOARDING.md` or the release's `START-HERE.md` (with only the plugin installed, neither is present: use the agentsetup repository's `START-HERE.md`). CLI installation
 is optional; the current chat app does not prove that its CLI exists.
 
 1. If a hub exists, inspect without mutation using
@@ -44,7 +44,7 @@ is optional; the current chat app does not prove that its CLI exists.
    conductor job may require other CLIs. Its configured roles must use selected
    providers that the engine supports; do not automatically rewrite roles/models.
    A job's agent roles must use selected providers that have a seat adapter (Codex or Claude
-   Code); other CLIs pass the job parser but cannot run. When the selection guard is installed, the engine refuses a run whose roles use an unselected provider. Run previews only when permitted
+   Code); a job naming Copilot passes the job parser but cannot run, and any other CLI (for example Gemini or OpenCode) is rejected by the parser as an unknown cli. When the selection guard is installed, the engine refuses a run whose roles use an unselected provider. Run previews only when permitted
    by the selection guard, and obtain ordinary job authorization before any paid
    or file-changing multi-agent execution.
 

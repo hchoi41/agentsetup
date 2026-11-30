@@ -51,10 +51,11 @@ command too. Then `<SKILL_DIR>/references/fast-standard-rules.md` for the publis
    (encrypted, `.xls`); `A-RULE-FAILED`: one rule family could not run.
    - `X-SHEETS-NAME` checks every workbook- and sheet-scoped defined name for `sheets` and `both`, even when
      unused. `_xlnm.Print_Area`, `_xlnm.Print_Titles` and `_xlnm._FilterDatabase` get info regardless of case.
-     Other names get info only for a literal number, double-quoted string,
-     TRUE or FALSE whose value contains no `#REF!`. Every other definition is an error. Replace its uses with an
-     explicit address such as `raw_sales!$A$2:$F$73` and delete the name. Google Sheets cannot trace precedents
-     and dependents through named ranges. Table names are allowed. An `excel` model may keep named ranges.
+     Literal constants and verified, unused sheet-scoped query-result names also get info.
+     Keep names reported as info. For a hand-made named range, replace any uses with explicit references such as
+     `raw_sales!$A$2:$F$73` and remove the name. For a `not verified` refusal, keep the name, inspect the reported
+     location, and check its ownership and uses before deciding. Never delete a name on that finding alone.
+     Google Sheets cannot trace precedents and dependents through named ranges. Table names are allowed. An `excel` model may keep named ranges.
      `F-NAME` warns when a formula uses a defined name in any product.
    - `C-MISSING` (error) also names a check result cell of the manifest that holds no formula (for example a
      typed 0): such a cell shows a pass whatever the model holds. Fix: `rotm.py build --force`.

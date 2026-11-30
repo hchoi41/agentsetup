@@ -121,14 +121,14 @@ Update the project's row in `PROJECT_INDEX.md`:
 - Point `latest_ram_path` to the new RAM file (role-relative)
 - Update `current_state_summary` to reflect post-session state
 
-### Step 6: Write the Cross-Device Handoff Pointer
+### Step 6: Write the Handoff Pointer
 
-Write a single, stable, **always-overwritten** file at `00.ABOUT/SESSION_HANDOFF.md`. This is the fixed entry point a fresh session on **any device** reads first — it requires zero local state and never changes path, so resume never has to guess where the latest handoff is.
+Write a single, stable, **always-overwritten** file at `00.ABOUT/SESSION_HANDOFF.md`. This is the fixed entry point a fresh session reads first (on this machine, or on another one where this workspace is synced) — it requires zero local state and never changes path, so resume never has to guess where the latest handoff is.
 
 ```markdown
 ---
 name: Session Handoff Pointer
-description: Cross-device resume pointer — always reflects the most recent wrap-up. Read this FIRST when resuming on any machine.
+description: Resume pointer — always reflects the most recent wrap-up. Read this FIRST when resuming.
 updated: {YYYY-MM-DD HH:MM} {timezone}
 device: {hostname or OS, if known}
 ---
@@ -152,7 +152,8 @@ device: {hostname or OS, if known}
 {the dense structured summary from Step 3 — accomplished / changed / still open}
 
 ## Resume Instructions
-On any device, once OneDrive has finished syncing, start a new chat and say
+On this machine, start a new chat and say (on another machine only if this workspace
+is synced there, for example by OneDrive, and the sync has finished)
 "Resume {project_name}". This file plus the RAM above are sufficient to
 reconstruct context with no local session state.
 ```
@@ -194,12 +195,12 @@ Optional — skip if the plugin is not in use.
 ### Step 9: Confirm and Close
 
 Present the user with:
-1. A brief confirmation of what was saved and where (name the synced files: SESSION_HANDOFF.md + the RAM path)
+1. A brief confirmation of what was saved and where (name the files: SESSION_HANDOFF.md + the RAM path, and say whether this workspace is synced)
 2. The exact phrase to use in the new session to resume (e.g., "Resume {project_name}")
-3. **A cross-device reminder:** the handoff lives in OneDrive, so it works on this computer or any other — **but only after OneDrive finishes syncing.** Ask the user to confirm the workspace has synced before switching machines.
+3. **A device reminder:** the handoff is written in this workspace, so it works on this computer. It reaches another computer only if this workspace itself is synced there (for example a workspace inside OneDrive) **and the sync has finished.** A local hub outside OneDrive is same-machine only; say so, and ask the user to confirm the sync before promising another device.
 4. Any manual actions to take before closing (e.g., "Save the file open in your editor")
 
-Say: "Session wrapped to the synced workspace. Once OneDrive has synced, start a new chat **on any device** and say **'Resume {project_name}'** to pick up where we left off."
+Say: "Session wrapped. Start a new chat on this computer and say **'Resume {project_name}'** to pick up where we left off." Add "or on another device once the sync has finished" only when this workspace is actually synced to it.
 
 ---
 

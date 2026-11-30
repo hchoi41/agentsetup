@@ -4,7 +4,7 @@ description: Standardize delimiter usage (commas, colons, semicolons, middle dot
 ---
 
 ## When to use
-User asks to standardize delimiters/punctuation separators, make list punctuation consistent, "tidy the lists", "stop listing everything", "compress the enumerations", "fix the commas/colons/semicolons/middle dots", or invokes `/tidy-lists`. Works in any language (handles Korean `·`, `,`, `/`, `~` alongside English conventions).
+User asks to standardize delimiters/punctuation separators, make list punctuation consistent, "tidy the lists", "stop listing everything", "compress the enumerations", "fix the commas/colons/semicolons/middle dots", or invokes `/crystal-clear:tidy-lists` (`/tidy-lists` where the hub copy is installed). Works in any language (handles Korean `·`, `,`, `/`, `~` alongside English conventions).
 
 ## Inputs
 - `target` — scope to operate on (default: the current selection; entire document if nothing is selected or the whole document is selected)

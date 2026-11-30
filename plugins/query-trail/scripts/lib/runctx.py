@@ -255,7 +255,7 @@ def run_cli(fn: Callable[[], int], script: str) -> int:
         return int(ExitCode.ENGINE_ERROR)
 
 
-# ================================================================ merged from stage2b_common.py (NOTES_stage2b item 1)
+# ================================================================ merged from stage2b_common.py
 # The P1, P2 and P8 to P11 scripts import this module as `c2`. Names that collide with the stage-2a
 # helpers above carry a distinct name: utc_now_text (str), read_input_json (missing file = exit 2),
 # load_run_config_raw (no schema validation), run_cli_args (argparse wrapper).

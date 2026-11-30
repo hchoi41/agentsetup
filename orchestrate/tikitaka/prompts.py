@@ -5,10 +5,40 @@ import json
 
 JSON_ONLY = "Return ONLY one JSON object, with no surrounding text."
 
-ULTRACODE_PREFIX = (
-    "ultracode\n\nThe multi-agent workflow is unavailable to a read-only seat. "
-    "Conduct the review directly and return the single JSON object requested below.\n\n"
+READ_TOOLS = ("Read", "Glob", "Grep")
+_WORKFLOW_START = (
+    "ultracode\n\nUse the Workflow tool to run this review as a multi-agent workflow with a few agents "
+    "(at most 6 in total). Run every agent and workflow step on this seat's own model. "
+    "Omit the model argument and use no agent type with its own model. "
+    "The task text is in this prompt. Give each agent the passages it needs. "
 )
+_WORKFLOW_END = (
+    "Have a second agent verify each finding against the supplied text before you include it. "
+    "Make the final review decision and return only the required JSON object at the end.\n\n"
+)
+ULTRACODE_DIRECT_PREFIX = "ultracode\n\nConduct the review directly and return the single required JSON object.\n\n"
+
+
+def ultracode_prompt(prompt: str, tools) -> str:
+    if prompt.startswith(_WORKFLOW_START):
+        _, end, body = prompt.partition(_WORKFLOW_END)
+        if end:
+            prompt = body
+    else:
+        prompt = prompt.removeprefix(ULTRACODE_DIRECT_PREFIX)
+    if "Workflow" not in tools:
+        return ULTRACODE_DIRECT_PREFIX + prompt
+    read_tools = [name for name in READ_TOOLS if name in tools]
+    directory = ""
+    if read_tools:
+        listed = read_tools[-1]
+        if len(read_tools) > 1:
+            listed = f"{', '.join(read_tools[:-1])} and {listed}"
+        directory = f"Agents may also read any directory granted to this seat with {listed}. "
+    return _WORKFLOW_START + directory + _WORKFLOW_END + prompt
+
+
+ULTRACODE_PREFIX = ultracode_prompt("", (*READ_TOOLS, "Workflow"))
 
 _REVIEW_INTENT = (
     "Decide alone inside the stated intent after checking intent, authority and evidence. "
@@ -127,8 +157,10 @@ def source_check(role, record: dict, spec: str, sources: str) -> str:
 
 
 def agreement(decision_type: str, action: str, reasons: str, evidence: str, model: str) -> str:
+    advice = (" QC findings are advisory. Outstanding findings alone do not prevent finish."
+              if decision_type == "finish" else "")
     return (f"You are the JUDGE. The orchestrator proposes a major decision of type '{decision_type}'. Agree only if it is right "
-            "on the evidence; otherwise disagree and say what must change.\n"
+            f"on the evidence; otherwise disagree and say what must change.{advice}\n"
             f'{JSON_ONLY}\n{{ "type": "{decision_type}", "proposal": {{ "by": "orchestrator", "action": {json.dumps(action)}, '
             f'"reasons": {json.dumps(reasons)} }},\n  "role": "judge", "model": "{model}", "agree": true, "reasons": "..." }}'
             + _block("EVIDENCE", evidence))
@@ -136,28 +168,31 @@ def agreement(decision_type: str, action: str, reasons: str, evidence: str, mode
 
 def qa(functions: list, version: str, artifact: str, seat: str) -> str:
     lst = "\n".join(f"Q{i + 1}. {f}" for i, f in enumerate(functions))
-    return ("You are QA/QC: a final check, not a review for improvement. For each planned function decide pass/fail for the FINAL ARTIFACT. "
-            "For a pass, 'evidence' must be an exact verbatim quote (20-300 chars, no ellipses) from the artifact; code verifies it. "
-            "For a fail, quote the closest passage or '' and say what is missing.\n"
+    return ("You are QA/QC. Read the final artifact once. Report an advisory pass or fail for each planned function. "
+            "For a pass, quote a verbatim passage from the artifact in evidence. "
+            "For a fail, quote the closest passage or use an empty string, explain the finding in note, and include kind. "
+            "Use real for a functional problem and cosmetic for a presentation issue. A pass may omit kind.\n"
             f'{JSON_ONLY}\n{{ "role": "qa_qc", "seat": "{seat}", "artifact_version": "{version}", '
-            f'"results": [ {{ "id": "Q1", "result": "pass|fail", "evidence": "verbatim quote", "note": "short" }} ] }}\n'
+            '"results": [ { "id": "Q1", "result": "fail", "evidence": "", "note": "what is missing", "kind": "real" } ] }\n'
             f"Return exactly {len(functions)} results in order." + _block("PLANNED FUNCTIONS", lst)
             + _block(f"FINAL ARTIFACT {version}", artifact))
 
 
 def qa_fix_acceptance(qa_result: dict, fix_reviews: list, artifact: str, model: str) -> str:
-    return ("You are the JUDGE. A bounded fix (only the functions QA/QC marked fail) was reviewed. Accept it only if every fix review "
-            "approves or raises only minor issues.\n"
+    return ("You are the JUDGE. A bounded fix was reviewed. Compare the candidate with the pre-fix artifact. "
+            "Accept only if it addresses the real findings within the stated fix scope and every fix review "
+            "approves or raises only minor issues. A refusal retains the pre-fix artifact.\n"
             f'{JSON_ONLY}\n{{ "accept": true, "reasons": "...", "model": "{model}" }}'
-            + _block("QA RESULT", json.dumps(qa_result, ensure_ascii=False, indent=1))
+            + _block("QA RESULT", json.dumps(qa_result, ensure_ascii=False))
             + _block("FIX REVIEWS", json.dumps(fix_reviews, ensure_ascii=False, indent=1)) + _block("FIXED ARTIFACT", artifact))
 
 
 def auditor(digest: str) -> str:
     return ("You are the AUDITOR. Write AUDIT.md for a human reader: what was planned, what each role did, what the reviewers found, "
             "what the judge decided and why (including rejected items), consultations, overrides, cut-offs, seat replacements, "
-            "incomplete-review stops, the final outcome and QA/QC result. List every decide-and-go and issue-up with its matter, "
-            "seat route, code route, what was checked and where, and each defect. Include suitability rulings and the counts. "
+            "incomplete-review stops and the final outcome. The engine appends the QC evidence and fix disposition after your account. "
+            "List every decide-and-go and issue-up with its matter, seat route, code route, what was checked and where, "
+            "and each defect. Include suitability rulings and the counts. "
             "Link each claim to its evidence file path from the digest. Plain language; explain terms; no unexplained internal IDs. "
             "Reply with the Markdown only." + _block("RUN DIGEST (from the run directory)", digest))
 

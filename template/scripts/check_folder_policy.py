@@ -36,6 +36,10 @@ BASELINE_FILE = re.compile(r".*_folder_exemptions_v([0-9]+(?:\.[0-9]+)*)\.csv")
 STAGE = "folder_md_awaiting_max"
 DESCRIPTION = "FOLDER.md"
 SKIP_NAMES = {"__pycache__", "node_modules", "venv", "run", "runs", STAGE}
+SCAN_HELP = (
+    "scan takes no path; it checks every project and operation root of the workspace. "
+    'Run "scan" alone from the workspace root, or add --hub <folder> to check another workspace.'
+)
 
 
 def _absolute(path, base=None):
@@ -485,13 +489,13 @@ def _print_finding(finding):
     print("\t".join(s.replace("\t", r"\t").replace("\r", r"\r").replace("\n", r"\n") for s in fields))
 
 
-def _layout_entry_exists(path, purpose):
+def _layout_entry_exists(path, content):
     if not os.path.lexists(path):
         return False
     if not _linked(path):
-        if purpose is None and path.is_dir():
+        if content is None and path.is_dir():
             return True
-        if purpose is not None and path.is_file():
+        if content is not None and path.is_file():
             with os.scandir(path.parent) as entries:
                 if any(_description_entry(e) for e in entries):
                     return True
@@ -513,17 +517,23 @@ def make_data_layout(parent, *, report=_print_finding) -> list[Path]:
         raise ValueError(f"missing layout parent {parent}")
 
     missing = []
-    for branch, purpose in (
+    for branch, branch_purpose in (
         ("Static", "Analysis on saved extracts."),
         ("Connected", "Analysis on live connections."),
     ):
         base = parent / branch
-        for directory, line in (
-            (base, purpose),
-            (base / "Sandbox", "Trials and drafts."),
-            (base / "Live", "Only the actual output."),
+        for directory, purpose, key_paths in (
+            (base, branch_purpose, "`Sandbox/`, `Live/`"),
+            (base / "Sandbox", "Trials and drafts.", "trial files and drafts"),
+            (base / "Live", "Only the actual output.", "the actual output only"),
         ):
-            for path, content in ((directory, None), (directory / DESCRIPTION, line)):
+            description = (
+                f"# {directory.relative_to(parent).as_posix()}\n\n"
+                f"- Purpose: {purpose}\n"
+                "- Status: active\n"
+                f"- Key paths: {key_paths}"
+            )
+            for path, content in ((directory, None), (directory / DESCRIPTION, description)):
                 if not _layout_entry_exists(path, content):
                     missing.append((path, content))
 
@@ -580,7 +590,8 @@ def main(argv=None):
 
     parser = argparse.ArgumentParser(description=__doc__, parents=[common])
     verbs = parser.add_subparsers(dest="command")
-    verbs.add_parser("scan", parents=[common])
+    scan_parser = verbs.add_parser("scan", parents=[common], description=SCAN_HELP)
+    scan_parser.add_argument("scan_paths", nargs="*", help=argparse.SUPPRESS)
     propose = verbs.add_parser("propose", parents=[common])
     types = propose.add_mutually_exclusive_group()
     types.add_argument("--file", dest="is_folder", action="store_false")
@@ -595,6 +606,8 @@ def main(argv=None):
         strict=False, nested_run=False, from_root=None,
     )
     args = parser.parse_args(argv, namespace=defaults)
+    if args.command == "scan" and args.scan_paths:
+        parser.exit(2, f"check_folder_policy.py: {SCAN_HELP}\n")
     hub = _absolute(args.hub)
     findings = []
 

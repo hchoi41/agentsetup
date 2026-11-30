@@ -127,7 +127,7 @@ Read it when `build` refuses an expression with F-DEPTH or F-NESTED-IF, when `bu
 
 ## H2. A flag for a date window (IF > IF > YEAR)
 
-- Evidence: 3,850 formulas in 1 workbook, pass 1 of the style survey; the "Before" cell is `해외 LNG 사업성 검토.xlsx`, sheet Input, cell I25 (style survey #4, confirmed).
+- Evidence: 3,850 formulas in 1 workbook, pass 1 of the style survey; the "Before" cell is in a surveyed workbook, sheet Input, cell I25 (style survey #4, confirmed).
 - Result: the same result (my reading: the "Before" returns the amount when the period year lies between the two years, else 0; so does the "After").
 - Inputs: the operation start date `op_start` (inputs!D8), the operation end date `op_end` (inputs!D9) and the amount `annual_amount` (inputs!D10). Row 6 holds the period ends.
 
@@ -181,7 +181,7 @@ Read it when `build` refuses an expression with F-DEPTH or F-NESTED-IF, when `bu
 
 ## H4. A month flag (IF > OR > MONTH)
 
-- Evidence: 884 formulas in 4 workbooks, pass 1 (style survey #4, confirmed). The "Before" cell is `예제_재무모델_3+9 Forecast.xlsm`, sheet Input, cell H18 (researcher 2 #7, confirmed).
+- Evidence: 884 formulas in 4 workbooks, pass 1 (style survey #4, confirmed). The "Before" cell is in a surveyed workbook, sheet Input, cell H18 (researcher 2 #7, confirmed).
 - Result: changes the type of the result. TRUE and FALSE become 1 and 0. A formula that multiplies by the flag gives the same value; a formula that compares the flag with TRUE does not. Find the cells that read the flag and change any comparison with TRUE before you replace it.
 - Inputs: the payment months 6 and 12 typed once, `pay_m1` (inputs!D11) and `pay_m2` (inputs!D12). The "Before" types them into the formula, which is F-LITERAL.
 
@@ -205,7 +205,7 @@ Read it when `build` refuses an expression with F-DEPTH or F-NESTED-IF, when `bu
 
 ## H5. A lookup with a not-found fallback (IFERROR > INDEX > MATCH)
 
-- Evidence: IFERROR > INDEX > MATCH in 465 formulas in 6 workbooks, and IFERROR > IF > INDEX > MATCH in 2,933 formulas in 1 workbook, pass 2 (style survey #5, confirmed). The second form is in Max's file `hyosung_corpplan_financials_workbook_20260917_v1.xlsx`, sheet 채택_재무제표, cell D12 (style survey #5, confirmed).
+- Evidence: IFERROR > INDEX > MATCH in 465 formulas in 6 workbooks, and IFERROR > IF > INDEX > MATCH in 2,933 formulas in 1 workbook, pass 2 (style survey #5, confirmed). The second form is in a surveyed workbook, sheet 채택_재무제표, cell D12 (style survey #5, confirmed).
 - Result: the same for keys that are found, and the same empty text for a missing key; the "After" also counts the missing keys, so with the check below the master check fails until the mapping is complete. It changes the result where the "Before" hid another error: a `#REF!` or `#VALUE!` now shows instead of an empty text.
 - Inputs: two lists of the same length, the product codes `map_code` (inputs!D20:D40) and their groups `map_group` (inputs!D43:D63). `E2` is the fetched product code.
 
@@ -275,7 +275,7 @@ The VLOOKUP form passes the depth limit, but VLOOKUP is flagged (F-FUNC-FLAGGED:
 
 ## H7. A cap and a floor (IF > MIN > SUM)
 
-- Evidence: 311 formulas in 6 workbooks, pass 1, and 270 in 10 workbooks, pass 2 (style survey sections D and pass 2, not confirmed). The "Before" cell is `예제_재무모델_3+9 Forecast.xlsm`, sheet 'Dep & Tax', cell J66 (researcher 2 #7, confirmed).
+- Evidence: 311 formulas in 6 workbooks, pass 1, and 270 in 10 workbooks, pass 2 (style survey sections D and pass 2, not confirmed). The "Before" cell is in a surveyed workbook, sheet 'Dep & Tax', cell J66 (researcher 2 #7, confirmed).
 - Result: the same in every case. Only the SUM moves out.
 - The shorter form `=-MIN(J66,MAX(0,J57))` (depth 2) is not the same: when J57 is below 0 and the available amount J66 is also below 0, the original gives 0 and the shorter form gives J66 negated (my reading). Do not use it as a replacement.
 
@@ -299,7 +299,7 @@ The VLOOKUP form passes the depth limit, but VLOOKUP is flagged (F-FUNC-FLAGGED:
 
 ## H8. The same input converted many times (IF > IF > MIN > N)
 
-- Evidence: IF > IF > N in 300 formulas in 1 workbook, Max's own file `20261022_analyze_cnc_utilization_failure_nodes_model_v1.xlsx`, pass 2 (style survey #5, confirmed). The "Before" text is sheet Step0_이월, cell G40, as the research synthesis read it (not confirmed by a claim check).
+- Evidence: IF > IF > N in 300 formulas in 1 surveyed workbook, pass 2 (style survey #5, confirmed). The "Before" text is sheet Step0_이월, cell G40, as the research synthesis read it (not confirmed by a claim check).
 - Result: the same while the base, share and amount hold numbers or are empty (my reading). In a model built by the plugin they are raw columns typed `number` in the contract, and `land` refuses a CSV whose number column holds text (design 15), so the formula needs no N().
 - Here the raw table is `usage`, and its helper sheet fetches `base` (C), `share` (D) and `amount` (E). In Excel, INDEX of an empty cell returns 0 (observed by the research synthesis in this PC's Excel 16.0, not confirmed by a claim check); what Google Sheets returns is not confirmed ([google-sheets.md](google-sheets.md)).
 
@@ -322,7 +322,7 @@ The VLOOKUP form passes the depth limit, but VLOOKUP is flagged (F-FUNC-FLAGGED:
 
 ## H9. A text status with rounding (IF > IF > ROUND > MAX)
 
-- Evidence: 347 formulas in 1 workbook, pass 2 (style survey pass 2, not confirmed). The "Before" text is Max's file `hyosung_corpplan_financials_workbook_20260917_v1.xlsx`, sheet 빈티지_매트릭스, cell M6, as the research synthesis read it (not confirmed by a claim check).
+- Evidence: 347 formulas in 1 workbook, pass 2 (style survey pass 2, not confirmed). The "Before" text is in a surveyed workbook, sheet 빈티지_매트릭스, cell M6, as the research synthesis read it (not confirmed by a claim check).
 - Result: changes the result. One text cell with three states ("", "동일" same, "차이" different) becomes two 0/1 flags: comparable 0 means fewer than two values; comparable 1 and differs 0 means the values are the same; differs 1 means they differ. ROUND to 6 places becomes a comparison with a tolerance input `tol_same` (inputs!D14). Tell the user before you replace it.
 
 | Before | Holds | Formula | Depth |

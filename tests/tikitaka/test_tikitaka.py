@@ -1,14 +1,14 @@
-"""Tests for the tikitaka engine — charter §10 required tests + criteria v3 §3/§4 guards."""
+"""Tests for the tikitaka engine: charter section 10 required tests and guards."""
+import ast
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 import pytest
 from conftest import FAKE, role
 
-from tikitaka import access, gates, preflight
+from tikitaka import access, follow_on, gates, preflight
 from tikitaka.config import ConfigError, validate_job
 from tikitaka.engine import Engine, Escalation
 from tikitaka.seats import run_seat
@@ -115,7 +115,14 @@ def test_qa_pass_needs_verbatim_quote():
         gates.validate_qa(d, functions=["f"], artifact_text="hello world")
 
 
-# ---------- access (§5) — tests 2, 3, 4 ----------
+@pytest.mark.parametrize("change", [{"id": "Q0"}, {"kind": "other"}, {"kind": None}, {"note": " "}])
+def test_qa_finding_validates_function_kind_and_note(change):
+    row = {"id": "Q1", "result": "fail", "evidence": "", "kind": "real", "note": "missing", **change}
+    with pytest.raises(gates.GateError):
+        gates.validate_qa({"role": "qa_qc", "results": [row]}, functions=["feature"], artifact_text="text")
+
+
+# ---------- access (§5) ----------
 def test_worker_env_scrubbed_and_override_per_role():
     base = {"PATH": "x", "GH_TOKEN": "s", "GOOGLE_APPLICATION_CREDENTIALS": "c", "ANTHROPIC_API_KEY": "k"}
     env = access.worker_env("builder", [], base)
@@ -169,7 +176,7 @@ def test_override_in_job_config_rejected(job_raw, tmp_path, scenario):
     assert ov["accepted"] == [] and ov["rejected"][0]["source"] == "job config"
 
 
-# ---------- double-check durations (§3.6) — test 1 ----------
+# ---------- double-check durations (§3.6) ----------
 def test_double_check_iterations_window(job_raw):
     job_raw["double_check"] = {"enabled": True, "duration": {"type": "iterations", "n": 2}}
     job = validate_job(job_raw, config_source="user")
@@ -181,7 +188,7 @@ def test_double_check_session_scope(job_raw, settings_root):
     _write(settings_root, "sessions/s1.json", {"double_check": {"enabled": True}})
     job = validate_job(job_raw)
     assert access.double_check_state(job, session_id="s1", run_round=5)["active"]
-    assert not access.double_check_state(job, session_id="s2", run_round=1)["active"]
+    assert not access.double_check_state(job, session_id="s2", run_round=5)["active"]
 
 
 def test_double_check_project_scope(job_raw, settings_root):
@@ -189,7 +196,7 @@ def test_double_check_project_scope(job_raw, settings_root):
     job_raw["project"] = "p1"
     job = validate_job(job_raw)
     assert access.double_check_state(job, session_id="s1", run_round=1)["active"]
-    assert access.double_check_state(job, session_id="s9", run_round=1)["active"]      # survives a new session
+    assert access.double_check_state(job, session_id="s9", run_round=1)["active"]
     job_raw["project"] = "p2"
     assert not access.double_check_state(validate_job(job_raw), session_id="s1", run_round=1)["active"]
 
@@ -211,7 +218,7 @@ def test_double_check_runs_four_reviewers(job_raw, tmp_path, scenario, settings_
     assert len(list((tmp_path / "run/reviews").glob("m1_r1_*.json"))) == 4
 
 
-# ---------- preflight / tool fixes (criteria §4) ----------
+# ---------- preflight / tool fixes ----------
 def test_argv_limit():
     with pytest.raises(preflight.PreflightError, match="stdin"):
         preflight.check_argv(["x", "y" * 9000])
@@ -229,7 +236,6 @@ def test_codex_sandbox_explicit_and_safe():
 
 
 def test_fresh_codex_seat_is_started_with_mxc(monkeypatch, tmp_path):
-    """The engine launches each Windows Codex seat with the mxc sandbox."""
     from tikitaka import seats
     from tikitaka.config import Role
     monkeypatch.setattr(preflight, "resolve_application", lambda name: name)
@@ -277,19 +283,21 @@ def test_claude_seat_gets_bg_wait_env_after_scrub(tmp_path, monkeypatch, scenari
     assert "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS" in names and "ANTHROPIC_API_KEY" not in names
 
 
-# ---------- engine end-to-end (tests 5, 6, 7, 8) ----------
+# ---------- engine end-to-end ----------
 def test_full_run_finishes_with_records(job_raw, tmp_path, scenario):
     scenario(review_rounds_with_issue=1)
     e = engine(job_raw, tmp_path)
     assert e.run() == "finished"
     run = tmp_path / "run"
-    for f in ("plan.md", "process.md", "tokens.json", "qa.json", "AUDIT.md", "overrides.json", "double_check.json",
-              "agreements/plan_approval_seq1.json", "agreements/milestone_m1_seq1.json", "agreements/finish_seq1.json",
-              "verdicts/m1_r1_judge.json", "verdicts/m1_r2_judge.json", "artifacts/v2.changes.md"):
+    for f in ("plan.md", "process.md", "tokens.json", "qa.json", "qa_findings.json", "AUDIT.md", "overrides.json",
+              "double_check.json", "agreements/plan_approval_seq1.json", "agreements/milestone_m1_seq1.json",
+              "agreements/finish_seq1.json", "verdicts/m1_r1_judge.json", "verdicts/m1_r2_judge.json",
+              "artifacts/v2.changes.md"):
         assert (run / f).exists(), f
     assert e.v == 2 and not e.stopped_by_cap
     tokens = json.loads((run / "tokens.json").read_text())
     assert {t["role"] for t in tokens} >= {"builder", "accuracy_reviewer", "cold_reviewer", "judge", "qa_qc", "auditor"}
+    assert json.loads((run / "qa_findings.json").read_text()) == []
 
 
 def test_stopped_by_cap(job_raw, tmp_path, scenario):
@@ -326,22 +334,159 @@ def test_invalid_reviews_reinvoked_then_never_reach_judge(job_raw, tmp_path, sce
 
 def test_seat_replacement_after_retries(job_raw, tmp_path, scenario):
     scenario(bad_review=True)
-    good = tmp_path / "good.json"
-    good.write_text(json.dumps({}))
-    # replacement seat uses a scenario without bad_review via its own env? simpler: replacement is a valid fake with no scenario
     job_raw["roles"]["accuracy_reviewer"]["replacement"] = {"seat": "acc_b", "cli": "fake", "script": str(FAKE)}
     e = engine(job_raw, tmp_path)
     e.run()
     assert any(r["to"] == "acc_b" for r in e.replacements)
 
 
-def test_qa_fail_bounded_fix_and_one_rerun(job_raw, tmp_path, scenario):
-    scenario(review_rounds_with_issue=0, qa_fail_first=True)
+@pytest.mark.parametrize(("switch", "accept", "expected", "version", "rounds"), [
+    (None, True, "not requested", 2, 2),
+    (True, True, "accepted", 3, 3),
+    (True, False, "not accepted", 2, 3),
+])
+def test_advisory_qc_findings_and_final_version(job_raw, tmp_path, scenario, switch, accept, expected, version, rounds):
+    if switch is not None:
+        job_raw["qa_fix"] = switch
+    job_raw.update(milestones=["draft", "delivery"], max_run_rounds=3,
+                   planned_functions=["export entries", "format headings", "state the function"])
+    job_raw["roles"]["auditor"] = {"seat": "audit", "cli": "internal"}
+    scenario(review_rounds_with_issue=0, qa_findings={"Q1": "real", "Q2": "cosmetic"}, qa_accept=accept)
     e = engine(job_raw, tmp_path)
     assert e.run() == "finished"
-    run = tmp_path / "run"
-    assert (run / "agreements/qa_failure_handling_seq1.json").exists()
-    assert (run / "verdicts/qafix_judge.json").exists() and (run / "qa_rerun.json").exists()
+    run = e.log.dir
+
+    def read(name):
+        return (run / name).read_text(encoding="utf-8")
+
+    digest = json.loads(read("audit_digest.json"))
+    findings = [{"id": "Q1", "function": "export entries", "kind": "real", "note": "QC note for Q1"},
+                {"id": "Q2", "function": "format headings", "kind": "cosmetic", "note": "QC note for Q2"}]
+    assert json.loads(read("qa_findings.json")) == digest["qa_findings"] == findings
+    assert digest["qa"] == "advisory" and digest["qa_version"] == "v2"
+    assert digest["qa_counts"] == {"pass": 1, "fail": 2, "real": 1, "cosmetic": 1}
+    assert digest["qa_fix"]["status"] == expected
+    assert digest["issue_ups"] == [] and digest["run_rounds"] == rounds
+    assert [t["role"] for t in digest["tokens"]].count("qa_qc") == 1
+    assert [r["result"] for r in json.loads(read("qa.json"))["results"]] == ["fail", "fail", "pass"]
+    assert not (run / "qa_rerun.json").exists()
+    assert not list((run / "agreements").glob("qa_*"))
+    assert (run / "agreements/finish_seq1.json").is_file()
+    assert read("process.md").index("agreement milestone_m2: agree=True") < read("process.md").index(" -> qa_0:")
+    assert read("process.md").index("QC findings (advisory)") < read("process.md").index(" -> agree_finish_0:")
+    audit = read("AUDIT.md")
+    assert "## QC findings (advisory)" in audit and f"QC fix: {expected}" in audit
+    for f in findings:
+        assert all(str(f[key]) in audit for key in ("function", "kind", "note"))
+
+    assert digest["final_version"] == f"v{version}"
+    artifact = read(f"artifacts/v{version}_a.md")
+    finish = read("calls/agree_finish_0_jdg.prompt.md").split("===== EVIDENCE =====\n", 1)[1]
+    assert f"ARTIFACT v{version}:\n{artifact}" in finish
+    assert all(f["note"] in finish for f in findings)
+    assert f'"status": "{expected}"' in finish
+    manifest, carried, _, _ = follow_on.read(run)
+    assert manifest["carried"]["artifact_version"] == f"v{version}" and carried == artifact
+    if switch:
+        work = read("calls/qafix_r1_build_bld.prompt.md").split("===== IMPROVEMENTS (sole work list) =====")[1]
+        assert "export entries" in work and "QC note for Q1" in work
+        assert "format headings" not in work and "state the function" not in work
+        assert json.loads(read("verdicts/qafix_judge.json"))["accept"] is accept
+        assert (run / "artifacts/v3_a.md").exists() is accept
+    else:
+        assert not list((run / "calls").glob("qafix*"))
+
+
+@pytest.mark.parametrize("assigned_auditor", [False, True])
+def test_unavailable_qc_reaches_finish(job_raw, tmp_path, scenario, assigned_auditor):
+    job_raw["qa_fix"] = True
+    if not assigned_auditor:
+        job_raw["roles"]["auditor"] = {"seat": "audit", "cli": "internal"}
+    scenario(review_rounds_with_issue=0, qa_findings={"Q1": "unclassified"})
+    e = engine(job_raw, tmp_path)
+    assert e.run() == "finished"
+    run = e.log.dir
+    error = "qa Q1: kind must be real or cosmetic"
+    digest = json.loads((run / "audit_digest.json").read_text(encoding="utf-8"))
+    assert (digest["status"], digest["final_version"], digest["issue_ups"]) == ("finished", "v1", [])
+    assert json.loads((run / "issue_ups.json").read_text(encoding="utf-8")) == []
+    assert (digest["qa"], digest["qa_version"], digest["qa_error"]) == ("unavailable", "v1", error)
+    assert digest["qa_fix"] == {"status": "skipped", "reason": "no valid QC report"}
+    assert [t["role"] for t in digest["tokens"]].count("qa_qc") == 3
+    assert f"QC report unavailable for v1: {error}" in digest["process"]
+    assert not (run / "qa.json").exists() and not (run / "qa_findings.json").exists()
+    assert not list((run / "calls").glob("qafix*"))
+    assert json.loads((run / "agreements/finish_seq1.json").read_text(encoding="utf-8"))["agree"] is True
+    prompt = (run / "calls/agree_finish_0_jdg.prompt.md").read_text(encoding="utf-8")
+    evidence = prompt.split("===== EVIDENCE =====\n")[1]
+    artifact = (run / "artifacts/v1_a.md").read_text(encoding="utf-8")
+    assert f"ARTIFACT v1:\n{artifact}" in evidence and f"QC report unavailable: {error}" in evidence
+    audit = (run / "AUDIT.md").read_text(encoding="utf-8")
+    narrative, section = audit.split("## QC report unavailable")
+    if assigned_auditor:
+        assert narrative.strip() == (run / "calls/audit_aud.md").read_text(encoding="utf-8").strip()
+    assert "Version submitted: v1" in section and error in section
+    assert "QC fix: skipped — no valid QC report" in section
+
+
+def test_assigned_auditor_gets_engine_qc_section(job_raw, tmp_path, scenario):
+    job_raw.update(qa_fix=True, planned_functions=["export entries", "format headings"])
+    scenario(review_rounds_with_issue=0, qa_findings={"Q1": "real", "Q2": "cosmetic"}, qa_accept=False)
+    e = engine(job_raw, tmp_path)
+    assert e.run() == "finished"
+    run = e.log.dir
+    audit = (run / "AUDIT.md").read_text(encoding="utf-8")
+    narrative, section = audit.split("## QC findings (advisory)")
+    assert narrative.strip() == (run / "calls/audit_aud.md").read_text(encoding="utf-8").strip()
+    assert "Fake audit" in narrative and "QC read v1" in section
+    assert "- Q1 (real) export entries — QC note for Q1" in section
+    assert "- Q2 (cosmetic) format headings — QC note for Q2" in section
+    assert "QC fix: not accepted — outside scope" in section
+
+
+def test_qc_fix_builder_issue_up_records_interruption(job_raw, tmp_path, scenario):
+    from test_intent import decision
+
+    job_raw["qa_fix"] = True
+    record = decision(authority="outside", route="issue_up")
+    scenario(review_rounds_with_issue=0, qa_fail_first=True, builder_decision_build=2, builder_decisions=[record])
+    e = engine(job_raw, tmp_path)
+    assert e.run() == "escalated"
+    digest = json.loads((e.log.dir / "audit_digest.json").read_text(encoding="utf-8"))
+    issue, = digest["issue_ups"]
+    assert (issue["id"], issue["milestone"], issue["kind"]) == (record["id"], "qafix", "issue_up")
+    assert digest["qa_fix"] == {"status": "interrupted", "reason": issue["reason"]}
+    assert f"QC fix interrupted: {issue['reason']}" in digest["process"]
+    assert digest["final_version"] == "v1" and digest["run_rounds"] == 2
+    assert digest["tokens"][-1]["role"] == "builder"
+    assert not (e.log.dir / "agreements/finish_seq1.json").exists()
+
+
+def test_missing_qc_kind_retries_and_cosmetic_only_skips_fix(job_raw, tmp_path, scenario):
+    job_raw["qa_fix"] = True
+    scenario(review_rounds_with_issue=0, qa_findings={"Q1": "cosmetic"}, qa_omit_kind_first=True)
+    e = engine(job_raw, tmp_path)
+    assert e.run() == "finished"
+    run = e.log.dir
+    digest = json.loads((run / "audit_digest.json").read_text(encoding="utf-8"))
+    assert digest["qa_fix"] == {"status": "skipped", "reason": "no real findings"}
+    assert digest["qa_findings"][0]["kind"] == "cosmetic"
+    assert [t["role"] for t in digest["tokens"]].count("qa_qc") == 2
+    assert digest["process"].count("gate REJECT qa attempt") == 1
+    assert not list((run / "calls").glob("qafix*"))
+    assert e.v == e.run_round == 1
+
+
+def test_qc_work_list_has_no_dead_conditional():
+    import inspect
+    import textwrap
+    methods = [Engine._qa_phase]
+    if hasattr(Engine, "_bounded_fix"):
+        methods.append(Engine._bounded_fix)
+    for method in methods:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(method)))
+        assert not any(isinstance(node, ast.IfExp) and isinstance(node.test, ast.Constant)
+                       and node.test.value is False for node in ast.walk(tree))
 
 
 def test_user_cutoff_logged_and_incomplete(job_raw, tmp_path, scenario):
@@ -382,7 +527,7 @@ def test_token_count_excludes_cache_reads():
 
 
 def test_artifact_with_code_fences_captured_whole(job_raw, tmp_path, scenario):
-    """Regression for the 2026-11-08 live run: a README with code blocks was truncated at the first fence."""
+    """A README with code blocks must survive the builder protocol."""
     scenario(review_rounds_with_issue=0)
     assert engine(job_raw, tmp_path).run() == "finished"
     art = (tmp_path / "run/artifacts/v1_a.md").read_text()

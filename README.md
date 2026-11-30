@@ -33,7 +33,7 @@ requires the owner's explicit permission. Operation INPUT remains read-only.
 
 Use a local folder you can write, outside OneDrive. No administrator elevation is requested.
 **PowerShell 7+ (`pwsh`) is required.** Git is needed for the download/update route below;
-the extracted-ZIP route needs no Git. Python 3.11+, Node, and AI CLIs are separate optional
+the extracted-ZIP route needs no Git. Python 3.11+ (3.12+ with `openpyxl` for the folder helpers that `start-project`, `projectify` and `operationalize` run), Node, and AI CLIs are separate optional
 dependencies for the workflows that use them. On a managed company PC, obtain those tools
 through its approved software channel; this installer does not change execution policy.
 
@@ -139,6 +139,14 @@ performed. Generated adapter documents and copied skill surfaces are regenerated
 including locally edited generated files. Customize the canonical `skills/` and `AGENTS.md`
 sources instead. Edits made directly to those generated documents or copied skill surfaces
 are not preserved.
+When a skill has been renamed, an unedited copy under its old name is moved aside to
+`skills/<old>.pre_alias_<date>/` (never deleted) and replaced by a short alias that hands over
+to the new name; an edited copy stays where it is and is reported with the new name. In this
+release the renamed skill is `declutter-nested-list`, now `declutter-nested-list-flowy`. The ten
+skills that the previous release removed from `skills/` when they moved into plugins (`agentsetup-sync`, `session-handoff`, `session-resume`,
+`session-wrap-up`, `declutter-nested-list-flowy`, `minto-pass`, `tidy-lists`,
+`write-analytical-style`, `keep-it-simple-stupid`, `kiss`) are also installed in the hub's
+`skills/` under those names; with only the plugin installed, call them as `/<plugin>:<skill>`.
 `-Force` explicitly replaces conflicting payload files and keeps their originals under
 `13.MEMORY_HDD/agentsetup_install_<timestamp>/`; it still does not reset local project controls.
 Review any preserved customization before using upgraded workflows.
@@ -151,7 +159,6 @@ From the repository root, use a new test folder outside the repository:
 pwsh -NoProfile -File ./tests/install/Test-Install.ps1 -FixtureRoot "$env:TEMP/agentsetup-install-review"
 pwsh -NoProfile -File ./tests/install/Test-CleanInstall.ps1 -FixtureRoot "$env:TEMP/agentsetup-clean-install-review"
 pwsh -NoProfile -File ./tests/install/Test-AgentCLIs.ps1 -FixtureRoot "$env:TEMP/agentsetup-cli-choice-review"
-pwsh -NoProfile -File ./tests/install/Test-AgentSelection.ps1 -FixtureRoot "$env:TEMP/agentsetup-cli-guard-review"
 ```
 
 The test leaves its disposable installation, logs, and `validation.json` for inspection.
@@ -161,8 +168,9 @@ computer, configure accounts, or publish anything.
 The clean-install test also covers absent parent folders, an isolated default location,
 empty-folder installation, hidden-file refusal, and the extracted-source Bootstrap route.
 The CLI setup suite simulates package managers in isolated child processes; it never
-installs real provider software. The selection suite still targets the retired
-launchers; the engine `python -m tikitaka run` now runs the same guard
+installs real provider software. The selection suite (`tests/install/Test-AgentSelection.ps1`)
+is not listed above: it still targets the retired launchers, prints a retirement notice and
+tests nothing. The engine `python -m tikitaka run` now runs the same guard
 (`scripts/Assert-AgentCliSelection.ps1`) before any provider call, covered by the
 engine's own tests (`tests/tikitaka/`). Retargeting `tests/install/Test-AgentSelection.ps1`
 at the Python runner is open.
@@ -215,7 +223,7 @@ cd orchestrate
 python -m tikitaka run --config job.json
 ```
 
-The engine manual is `orchestrate/tikitaka/README.md`. It covers the job file, the run
+No `job.json` ships with the release: write your own from the job-file section of the engine manual first. The engine manual is `orchestrate/tikitaka/README.md`. It covers the job file, the run
 directory, the validators and the other commands.
 
 ---

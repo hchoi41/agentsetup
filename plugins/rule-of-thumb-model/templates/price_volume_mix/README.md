@@ -161,4 +161,4 @@ the current period's code):
 
 ## Why this template
 
-Max's own Variance_FlashReport template with variance bridges (local guides C-1).
+A private variance-report template with variance bridges (local guides C-1).

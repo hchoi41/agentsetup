@@ -240,7 +240,7 @@ def with_evidence(checks: Sequence[Sequence[Any]], attempt: int) -> list[list[An
 
 
 def p6_manifest_rows(checks: Sequence[Sequence[Any]], csv_sha256: str) -> list[dict[str, Any]]:
-    """checks_manifest.csv rows for the P6 step checks (NOTES_stage2b item 6: one checks table, spec 6.4).
+    """checks_manifest.csv rows for the P6 step checks (one checks table, spec 6.4).
 
     A rows_in_out row is required and carries no csv_sha256, so a decision that quotes the checks file's
     hash cannot explain it; only a G8 row naming its check_id can (fix r1 B-H4). Rows that carry an

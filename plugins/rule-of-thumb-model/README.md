@@ -4,7 +4,7 @@ A Claude Code plugin for spreadsheet models in Excel and Google Sheets that sit 
 Power Query in Excel, Connected Sheets in Google Sheets). It holds one skill of the same name, eleven commands, four
 hooks and a library of model templates.
 
-Version 0.10.0, built 2026-11-29.
+Version 0.10.2, built 2026-11-30.
 
 ## What it does
 
@@ -32,8 +32,8 @@ What the plugin makes an agent do (the procedure in `skills/rule-of-thumb-model/
 One script, `scripts/rotm.py`, owns the workbook: the agent writes a JSON model specification and `rotm.py build`
 writes the layout, the cell references, the styles and the check wiring.
 
-For `sheets` and `both`, the audit rejects named ranges because Google Sheets cannot trace precedents and dependents
-through them. Use an explicit reference such as `raw_sales!$A$2:$F$73`. Table names are allowed in every product.
+For `sheets` and `both`, the audit reports defined names, including verified, unused query-result names as info.
+Keep names reported as info. For a hand-made named range, replace any uses with explicit references such as `raw_sales!$A$2:$F$73` and remove the name. For a `not verified` refusal, keep the name, inspect the reported location, and check its ownership and uses before deciding. Never delete a name on that finding alone. Table names are allowed in every product.
 An `excel` model may keep named ranges.
 
 ## Contents
@@ -476,7 +476,7 @@ the other one is a named override.
 | 7 | unit column fill | F2F2F2 (the row-header band continues) | `unit_unfilled` | the synthesis v2 recommends unfilled (D18) |
 | 8 | total row rule | thin black 000000 | `total_grey_rule` (808080) | the synthesis v2 recommends grey (D8) |
 | 9 | check display | `OK` / red `FAIL` by number format (alert rows: `OK` / red `ALERT`, never `FAIL`), no conditional format | none yet | design 9.5; the synthesis v2 recommends a conditional format (D7) |
-| 10 | links between sheets | black, like calculations | `links_green`, `fast_import_export` | survey (75.8% of links black); Max's prior work 38.9% green; FAST blue imports |
+| 10 | links between sheets | black, like calculations | `links_green`, `fast_import_export` | survey (75.8% of links black); the surveyed prior work 38.9% green; FAST blue imports |
 | 11 | templates | budget_vs_actual, rolling_forecast, price_volume_mix, ar_aging (+ starter, worked example sales_vs_target) | the synthesis v2 also proposes three_statement_from_tb and cohort_unit_economics | design 17; synthesis D12 |
 | 12 | state folder | `%LOCALAPPDATA%/rule-of-thumb-model/` | `ROTM_STATE_DIR` | one fixed path per Windows user for the Excel lock |
 | 13 | what the SQL may do | shape only: select, rename, cast, filter, join and aggregate to the contract's grain, remove duplicate keys when the user agreed it | | the synthesis's reading of Max's words (D14); whether joins and aggregation count as shaping is for Max |

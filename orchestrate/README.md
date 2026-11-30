@@ -8,7 +8,7 @@ Jobs are hand-conducted under the tikitaka role charter (`docs/tikitaka_role_cha
 
 ## Tikitaka engine
 
-`orchestrate/tikitaka/` is a Python engine (standard library only) that implements the role charter. Roles are assigned per job: builder, accuracy reviewers (one or more), cold reviewer, judge, orchestrator/PM and auditor; researcher, the double-check pair, QA/QC and a source checker are optional, and no model is bound to a role. The judge rules every round and must agree to plan approval, milestones and finishing; every model output crosses a validator; workers get no direct live-environment access unless the user overrides it; reviewers are never cut off by default.
+`orchestrate/tikitaka/` is a Python engine (standard library only) that implements the role charter. Roles are assigned per job. A direct job config names builder, accuracy reviewer, cold reviewer, judge, orchestrator/PM and auditor; a preset needs at least one accuracy or cold reviewer, a judge and a builder or supplied artifact; researcher, the double-check pair, QA/QC and a source checker are optional, and no model is bound to a role. The judge rules every round and must agree to plan approval, milestones and finishing; reviews, verdicts, agreements, QC reports and decision records cross a validator (research, extension, consultation and audit text is used as written); workers run with an environment filtered by variable name (secret and provider names removed, other variables passed) unless the user grants more; reviewers are never cut off by default.
 
 ```powershell
 cd orchestrate

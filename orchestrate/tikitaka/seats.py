@@ -10,11 +10,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import gates, preflight, prompts
-from .role_names import is_repeated_reviewer
+from .prompts import READ_TOOLS
+from .role_names import PAIR, PRIMARY, is_repeated_reviewer
 from .runlog import append_process_event
 
-ULTRACODE_TOOLS = ("Read", "Glob", "Grep")
-ALLOWED_TOOLS = frozenset(ULTRACODE_TOOLS)
+ALLOWED_TOOLS = frozenset(READ_TOOLS)
+ULTRACODE_TOOLS = (*READ_TOOLS, "Agent", "Workflow")
 
 
 @dataclass
@@ -65,15 +66,17 @@ def tool_names(role) -> list[str]:
     ultra = role.extra.get("ultracode", False)
     if not isinstance(ultra, bool):
         raise preflight.PreflightError(f"{role.name}: ultracode must be a boolean")
-    names = role.extra.get("tools", list(ULTRACODE_TOOLS) if ultra else [])
+    repeated = is_repeated_reviewer(role.name)
+    reviewer = role.name in (*PRIMARY, *PAIR) or repeated
+    allowed = ULTRACODE_TOOLS if ultra and reviewer else READ_TOOLS
+    names = role.extra.get("tools", list(allowed) if ultra else [])
     if not isinstance(names, list):
         raise preflight.PreflightError(f"{role.name}: tools must be a list of tool names")
     for name in names:
-        if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+        if not isinstance(name, str) or name not in allowed:
             raise preflight.PreflightError(f"{role.name}: tool {name!r} is outside the read-only tool list")
     if names or ultra:
-        reviewer = role.name in gates.ROLE_LETTER or is_repeated_reviewer(role.name)
-        if not reviewer and role.name != "source_checker":
+        if role.name not in gates.ROLE_LETTER and not repeated and role.name != "source_checker":
             raise preflight.PreflightError(f"{role.name}: tool seats are for reviewers and source_checker only")
         if role.cli not in ("claude", "fake"):
             raise preflight.PreflightError(f"{role.name}: this tool route requires a Claude seat")
@@ -122,6 +125,7 @@ def build_argv(role, out_md: Path, schema=None) -> list:
         tools = ["--tools", *(names or [""])]
         if names or ultra:
             tools.extend(["--allowedTools", *(names or [""])])
+
         dirs = resolve_read_dirs(role.extra.get("read_dirs", []), Path.cwd())
         argv = [exe, "-p", "--model", role.model, *effort,
                 "--no-session-persistence", "--output-format", "json", *tools,
@@ -171,6 +175,8 @@ def _tool_log(out_prefix, role, argv, envelope):
     tag = out_prefix.name.removesuffix(f"_{role.seat}")
     count = record["num_turns"] if record["num_turns"] is not None else "unknown"
     line = f"tool seat {role.seat} {tag}: turns {count}, models {json.dumps(list(models), ensure_ascii=False)}"
+    if record.get("origin", {}).get("kind") == "task-notification":
+        line += ", final turn origin task-notification"
     if role.extra.get("ultracode"):
         line += ", ultracode unconfirmed"
     append_process_event(directory, line)
@@ -180,8 +186,8 @@ def run_seat(role, prompt: str, *, out_prefix: Path, env: dict, schema=None) -> 
     """Run one seat once. A user-set cutoff marks the response incomplete."""
     names = tool_names(role)
     ultra = role.extra.get("ultracode", False)
-    if ultra and not prompt.startswith(prompts.ULTRACODE_PREFIX):
-        prompt = prompts.ULTRACODE_PREFIX + prompt
+    if ultra:
+        prompt = prompts.ultracode_prompt(prompt, names)
     out_prefix.parent.mkdir(parents=True, exist_ok=True)
     out_md = out_prefix.with_suffix(".md")
     # The hand conductor wraps the two-argument form of build_argv.

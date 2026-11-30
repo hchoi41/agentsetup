@@ -120,7 +120,7 @@ function New-MapRow($name, $source, $dest, $status, $definition, $text, [switch]
   }
 }
 
-function Read-SourceMap {
+function Read-SourceMap([hashtable]$retiredAliases) {
   $encoding = [Text.UTF8Encoding]::new($false, $true)
   $lines = @([IO.File]::ReadAllLines($mapPath, $encoding) |
     Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith('#') })
@@ -146,8 +146,6 @@ function Read-SourceMap {
     Assert-MapPathComponent $name
     if ($status -cnotin @('active','transition','retired')) { throw "Unknown status '$status' for '$name'." }
     if ($seenNames.ContainsKey($name)) { throw "Duplicate source-map skill '$name'." }
-    if ($seenAliases.ContainsKey($name)) { throw "Alias '$name' conflicts with a mapped skill." }
-    $seenNames[$name] = $true
 
     $relative = ([string]$row.destination).Trim()
     $dest = (Resolve-AdapterPath $relative).TrimEnd('\','/')
@@ -156,12 +154,14 @@ function Read-SourceMap {
     }
     if ($seenDestinations.ContainsKey($dest)) { throw "Duplicate source-map destination '$dest'." }
     $seenDestinations[$dest] = $true
+    if ($seenAliases.ContainsKey($name)) { throw "Alias '$name' conflicts with a mapped skill." }
+    $seenNames[$name] = $true
     if (Test-Overlap $dest $skillsDir) {
       if ([IO.Path]::GetDirectoryName($dest) -ine $skillsDir -or
           [IO.Path]::GetFileName($dest) -ine $name) {
         throw "A destination in canonical skills must be the skill's own folder: $dest"
       }
-      if ($name -match '\.pre_map_\d{8}$') { throw "Reserved adoption backup name '$name'." }
+      if ($name -match $backupNamePattern) { throw "Reserved adoption backup name '$name'." }
     }
     Assert-NoReparseChain $dest
 
@@ -200,15 +200,21 @@ function Read-SourceMap {
     if ($columns.Count -eq 4 -or [string]::IsNullOrWhiteSpace($row.aliases)) { continue }
     foreach ($token in $row.aliases.Split(';')) {
       $oldName = $token.Trim()
+      if ($status -eq 'retired') {
+        $retiredAliases[$oldName] = $true
+        continue
+      }
       Assert-MapPathComponent $oldName
       if ($oldName.Length -gt 255 -or $oldName -match '^(CONIN\$|CONOUT\$|(?:COM|LPT)[\u00b9\u00b2\u00b3])(\.|$)') {
         throw "Invalid alias folder name '$oldName'."
       }
-      if ($oldName -match '\.pre_map_\d{8}$') { throw "Reserved adoption backup name '$oldName'." }
+      if ($oldName -match $backupNamePattern) { throw "Reserved adoption backup name '$oldName'." }
+      $aliasDest = Get-NormalizedPath (Join-Path $skillsDir $oldName)
+      if ($seenDestinations.ContainsKey($aliasDest)) { throw "Duplicate source-map destination '$aliasDest'." }
       if ($seenNames.ContainsKey($oldName)) { throw "Alias '$oldName' conflicts with a mapped skill." }
       if ($seenAliases.ContainsKey($oldName)) { throw "Duplicate source-map alias '$oldName'." }
       $seenAliases[$oldName] = $true
-      $aliasDest = Join-Path $skillsDir $oldName
+      $seenDestinations[$aliasDest] = $true
       Assert-NoReparseChain $aliasDest
       $aliasText = @(
         '---'
@@ -526,9 +532,10 @@ function Invoke-AdapterSync {
   $plannedPaths = New-Object System.Collections.Generic.List[string]
   $plan = New-Object System.Collections.Generic.List[string]
 
+  $retiredAliases = @{}
   $rows = @()
-  if ($hasMap) { $rows = @(Read-SourceMap) }
-  $reuseUnchanged = @($rows | Where-Object { $_.IsAlias }).Count -gt 0
+  if ($hasMap) { $rows = @(Read-SourceMap $retiredAliases) }
+  $reuseUnchanged = $hasMap
 
   $skillsByName = @{}
   $mappedText = @{}
@@ -536,8 +543,20 @@ function Invoke-AdapterSync {
   foreach ($row in $rows) {
     if ($row.Status -eq 'retired') { $retired[$row.Skill] = $true }
   }
+  foreach ($old in $oldLedger) {
+    if (-not $old.path -or $old.target -ne $mapTarget -or $old.mode -ne 'generate' -or $old.source -ine $mapPath) { continue }
+    $path = Get-NormalizedPath ([string]$old.path)
+    if ([IO.Path]::GetFileName($path) -ine 'SKILL.md') { continue }
+    $dir = [IO.Path]::GetDirectoryName($path)
+    $name = [IO.Path]::GetFileName($dir)
+    if ($retiredAliases.ContainsKey($name) -and [IO.Path]::GetDirectoryName($dir) -ieq $skillsDir -and
+        $dir -notin $rows.Destination) {
+      $retired[$name] = $true
+      $newLedger.Add($old)
+    }
+  }
   foreach ($s in (Get-ChildItem -LiteralPath $skillsDir -Directory -ErrorAction SilentlyContinue)) {
-    if ($retired.ContainsKey($s.Name) -or ($hasMap -and $s.Name -match '\.pre_map_\d{8}$')) { continue }
+    if ($retired.ContainsKey($s.Name) -or $s.Name -match $backupNamePattern) { continue }
     $definition = Join-Path $s.FullName 'SKILL.md'
     if (Test-Path -LiteralPath $definition) {
       Assert-NoReparseChain $definition
@@ -741,6 +760,7 @@ $manifestPath = Join-Path $WorkspaceRoot '00.ABOUT/AGENT_TARGETS.json'
 $ledgerPath = Join-Path $WorkspaceRoot 'scripts/.agent_adapters_ledger.json'
 $mapPath = Join-Path $WorkspaceRoot 'scripts/skill_source_map.csv'
 $mapTarget = 'skill-source-map'
+$backupNamePattern = '\.pre_(map|alias)_\d{8}(-\d+)?$'
 $hasMap = Test-Path -LiteralPath $mapPath
 if (-not $hasMap -or $DryRun) {
   Invoke-AdapterSync
@@ -748,8 +768,9 @@ if (-not $hasMap -or $DryRun) {
   # Serialize mapped installs for this workspace without creating a lock file in the hub.
   $sha = [Security.Cryptography.SHA256]::Create()
   try {
-    $key = [BitConverter]::ToString($sha.ComputeHash(
-      [Text.Encoding]::UTF8.GetBytes($WorkspaceRoot.TrimEnd('\','/').ToUpperInvariant())))
+    $mutexRoot = $WorkspaceRoot.TrimEnd('\','/').ToUpperInvariant()
+    $keyBytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($mutexRoot))
+    $key = [BitConverter]::ToString($keyBytes)
   } finally { $sha.Dispose() }
   $mutex = [Threading.Mutex]::new($false, "Local\AgentAdapterSync-$key")
   $held = $false

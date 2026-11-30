@@ -45,7 +45,7 @@ Where the research shows two conventions, the dictionary uses one by default and
 
 | Question | Default (and its source) | Alternative, one switch (and its source) |
 | --- | --- | --- |
-| How inputs are marked | black text on fill FFF2CC: Max's own files mark inputs on a light yellow or amber fill ("Blue font on amber fill", Variance_FlashReport Cover B7, read again by M2 from the copy in `build/foreign`; "파란 숫자와 옅은 노란색 셀", GUIDES C-4); ICAEW asks for a fill or border, not font colour alone (check C2.2); design D7 | `input_blue_font`: blue 0000FF text, no fill. This is the synthesis's recommended default (SYNTHESIS D16 option A: one colour, fewest colours); Kaplan 0000FF on 86.4% of 2,374 typed numbers (check #7); CFI 3271D2 or 0000FF on 87.2% of 9,063 (check #8); CFI p.83 (check L-50) |
+| How inputs are marked | black text on fill FFF2CC: the plugin author's own files mark inputs on a light yellow or amber fill ("Blue font on amber fill", a surveyed variance-report template, sheet Cover, cell B7; "파란 숫자와 옅은 노란색 셀", GUIDES C-4); ICAEW asks for a fill or border, not font colour alone (check C2.2); design D7 | `input_blue_font`: blue 0000FF text, no fill. This is the synthesis's recommended default (SYNTHESIS D16 option A: one colour, fewest colours); Kaplan 0000FF on 86.4% of 2,374 typed numbers (check #7); CFI 3271D2 or 0000FF on 87.2% of 9,063 (check #8); CFI p.83 (check L-50) |
 | How inputs are marked (second alternative) | as above | `input_blue_on_fill`: blue 0000FF text on FFF2CC, the look Max's own legend describes (GUIDES C-1, C-4); IFM p209 and FMD p51 (check SecB rows); Wall Street Prep (check C3.2) |
 | Colour of references to other sheets | black, as calculations: 75.8% of 86,899 pure links are black (check #11); SYNTHESIS D17 | `links_green`: green 008000, as in Max's own legend ("Green font" = cross-sheet link, GUIDES C-1) and his prior work (38.9% of 522 links, check #12); CFI (check L-50) |
 | FAST colours for imports and exports | not used: blue would collide with `input_blue_font`, red marks failing checks (SYNTHESIS D17) | `fast_import_export`: importing cells blue 0000FF (FAST 1.01-06, check C1.9). In a built model it colours the importing cells only: build gives no cell the export type, so the cells they read stay black. Exports turn red FF0000 only when theme styles a workbook with no manifest (section 6, formulas) |
@@ -173,9 +173,9 @@ Not verified:
 
 | Key | What it is |
 | --- | --- |
-| MAX | Max's stated preferences (spec Part 1, section 1.2): Arial; size 8 for a brick wall of data, 9 where there is white space; minimal colour; light grey column headers; row headers a lighter grey. Fixed points, not claims to check. |
-| SYNTHESIS | Research synthesis v2 (research/20261124_create_skill_ruleofthumb_financial_modeling_research_synthesis_v2.md), decisions D8 (style dictionary), D9 (number formats), D13 (sheet view), D16 (input marking), D17 (link colour), D18 (greys, density, unit band). |
-| SURVEY | Style survey of the template files on Max's PC (research ..._research_style_survey_v1.md, sections C and F, pass 2); claim checks in research/verify/style_survey_check_v1.json. |
+| MAX | The plugin author's stated preferences (spec Part 1, section 1.2): Arial; size 8 for a brick wall of data, 9 where there is white space; minimal colour; light grey column headers; row headers a lighter grey. Fixed points, not claims to check. |
+| SYNTHESIS | Research synthesis v2 (kept in the private project), decisions D8 (style dictionary), D9 (number formats), D13 (sheet view), D16 (input marking), D17 (link colour), D18 (greys, density, unit band). |
+| SURVEY | Style survey of the template files on the build PC (sections C and F, pass 2); claim checks in research/verify/style_survey_check_v1.json. |
 | R2 | Researcher 2 report, section 5 (research/researcher2/research2_report_v1.md); claim checks in research/verify/researcher2_check_v1.json. |
 | FAST | FAST Standard 02c, July 2019, FAST Standard Organisation, licensed CC BY 4.0 (via research ..._platforms_standards_v1.md, section C1); claim checks in research/verify/platforms_standards_check_v1.json. |
 | ICAEW | ICAEW Financial Modelling Code (2024), summarised in research ..._platforms_standards_v1.md, section C2 (all rights reserved; not quoted); claim checks in research/verify/platforms_standards_check_v1.json. |

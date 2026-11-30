@@ -47,7 +47,6 @@ def stub_profiles(monkeypatch):
 
 @pytest.mark.parametrize("installed", [False, True])
 def test_selection_allows_job(job_raw, tmp_path, hub, monkeypatch, scenario, installed):
-    # Only the replacement needs Claude. Two assignments need Codex.
     job_raw["roles"]["orchestrator"] = vendor("orch", "codex")
     job_raw["roles"]["accuracy_reviewer"]["replacement"] = vendor("alt-a", "claude")
     job_raw["roles"]["cold_reviewer"]["replacement"] = vendor("alt-c", "codex")
@@ -72,7 +71,8 @@ def test_selection_allows_job(job_raw, tmp_path, hub, monkeypatch, scenario, ins
     if installed:
         literal = selection._ps_literal
         script = (f"& {literal(guard)} -InstallationRoot {literal(selection.INSTALLATION_ROOT)} "
-                  f"-HubRoot {literal(hub.resolve())} -RequiredClis @('claude','codex')")
+                  f"-HubRoot {literal(hub.resolve())} -RequiredClis @('claude','codex'); "
+                  "if ($?) { exit 0 }; if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1")
         command.assert_called_once_with(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script])
         expected = f"Agent CLI selection guard {guard} exited 0"
     else:
@@ -94,7 +94,6 @@ def test_preflight_only_runs_checks_without_seat_calls(job_raw, tmp_path, hub, m
     monkeypatch.setattr(selection, "run_guard", command)
     profile_check = Mock(wraps=cli._check_profiles)
     monkeypatch.setattr(cli, "_check_profiles", profile_check)
-
     login_marker = tmp_path / "login-checked"
     login = [sys.executable, "-c",
              "from pathlib import Path\nimport sys\nPath(sys.argv[1]).touch()\nsys.exit(int(sys.argv[2]))",
@@ -127,7 +126,7 @@ def test_selection_refuses_before_profiles_and_all_seats(job_raw, tmp_path, hub,
     guard = guard_path()
     root = selection.INSTALLATION_ROOT
     job_raw["roles"]["orchestrator"] = vendor("orch", "codex")
-    command = Mock(return_value=subprocess.CompletedProcess([], 1, stdout="selection is none\nsecond line\n"))
+    command = Mock(return_value=subprocess.CompletedProcess([], 37, stdout="selection is none\nsecond line\n"))
     monkeypatch.setattr(selection, "run_guard", command)
     roots = {"root": root, "root-parent": root.parent, "hub": hub, "hub-parent": hub.parent}
     if case in roots:
@@ -146,7 +145,7 @@ def test_selection_refuses_before_profiles_and_all_seats(job_raw, tmp_path, hub,
             command.side_effect = FileNotFoundError("pwsh")
             expected = f"Cannot check agent CLI selection using {guard}: pwsh"
         else:
-            expected = f"Agent CLI selection guard {guard} exited 1: the saved agent CLI selection does not allow this job"
+            expected = f"Agent CLI selection guard {guard} exited 37: the saved agent CLI selection does not allow this job"
 
     args = []
     if case == "denied-follow-on":
@@ -162,7 +161,7 @@ def test_selection_refuses_before_profiles_and_all_seats(job_raw, tmp_path, hub,
     monkeypatch.setattr(profiles, "resolve_job_profiles", resolve_profiles)
     monkeypatch.setattr(Engine, "_call", seat)
     run = tmp_path / "run"
-    assert launch(job_raw, run, hub, *args) == 1
+    assert launch(job_raw, run, hub, *args) == (37 if case.startswith("denied") else 1)
     output = capsys.readouterr().out
     assert expected in output and f"preflight_failed: {run}" in output
     assert read(run / "audit_digest.json")["status"] == "preflight_failed"

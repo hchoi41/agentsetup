@@ -1,6 +1,6 @@
 {
   "name": "in-sync",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Skills for publishing project work to OneDrive, carrying a session across chats or devices, and checking that the user and agent understand the same task.",
   "license": "MIT",
   "keywords": ["sync", "onedrive", "session", "handoff", "resume", "alignment"]

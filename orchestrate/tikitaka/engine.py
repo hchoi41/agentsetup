@@ -57,7 +57,6 @@ def _builder_decisions(tail, changes):
         raise gates.DecisionError("DECISIONS must follow CHANGES")
     suffix = tail[changes.end():].strip()
     if not suffix and "<<<DECISIONS" in changes.group(1):
-        # The builder may be describing an artifact which itself uses these delimiters.
         return []
     m = re.fullmatch(r"<<<DECISIONS[ \t]*\r?\n(.*?)\r?\nDECISIONS>>>", suffix, re.S)
     if not m or "<<<DECISIONS" in tail[:changes.start()]:
@@ -77,6 +76,15 @@ def _json_reply(res: SeatResult) -> dict:
     return gates.extract_json(res.text)
 
 
+def _output_models(seat_log: Path) -> list[str]:
+    try:
+        record = json.loads(seat_log.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    return sorted(name for name, usage in record.get("modelUsage", {}).items()
+                  if type(usage.get("outputTokens")) in (int, float) and usage["outputTokens"] > 0)
+
+
 class Engine:
     def __init__(self, job: Job, run_dir: Path, *, hub: Path | None = None, session_id: str | None = None,
                  cli_overrides: list | None = None, dispatch=run_seat, check_tools: bool = True,
@@ -87,7 +95,6 @@ class Engine:
             try:
                 continuation.check_destination(run_dir, self.predecessor)
             except continuation.FollowOnError as e:
-                # There is no safe destination in which to initialise a RunLog.
                 raise Escalation(str(e), "select a fresh follow-on run directory", stop_calls=True) from e
         self.log = RunLog(run_dir)
         self.dispatch = dispatch
@@ -110,10 +117,12 @@ class Engine:
         self.verdicts: list = []
         self.status = "running"
         self.preflight_error: str | None = None
+        self.preflight_exit_code = 1
         self.stopped_by_cap = False
         self.replacements: list = []
         self.unfixable: list = []
         self.rejected_items: list = []
+        self.qa_summary: dict = {}
 
     def _call(self, role_name: str, prompt: str, tag: str, milestone: str = "-", rnd="-", *,
               schema=None, assignment: Role | None = None) -> SeatResult:
@@ -133,6 +142,13 @@ class Engine:
     def _cap_reached(self) -> bool:
         return self.job.token_cap is not None and self.log.total_tokens() >= self.job.token_cap
 
+    def _run_cap(self, where: str) -> bool:
+        if self.run_round < self.job.max_run_rounds:
+            return False
+        self.stopped_by_cap = True
+        self.log.event(f"stopped by cap: max_run_rounds={self.job.max_run_rounds} reached {where}")
+        return True
+
     def _artifact_path(self, v: int) -> Path:
         return self.log.dir / "artifacts" / f"v{v}_{self.job.artifact_name}"
 
@@ -142,9 +158,13 @@ class Engine:
         prompt = prompts.agreement(decision_type, action, reasons, evidence, model)
         schema = schemas.agreement(decision_type)
         for attempt in range(MAX_REINVOKE + 1):
+            self.log.event(f"agreement proposal {key}: action={action!r}, reasons={reasons!r}")
             res = self._call("judge", prompt, f"agree_{key}_{attempt}", schema=schema)
             try:
                 d = gates.validate_agreement(_json_reply(res), decision_type=decision_type)
+                returned_action = d["proposal"]["action"]
+                if returned_action != action:
+                    raise gates.GateError(f"proposal action differs: sent {action!r}, returned {returned_action!r}")
                 rec = self.log.add_agreement(d, key)
                 self.log.event(f"agreement {key}: agree={d['agree']} (seq {rec['seq']})")
                 return rec
@@ -179,7 +199,8 @@ class Engine:
         plan = (f"# Plan — {j.name}\n\n## Brief\n{j.brief}\n\n{functions_heading}\n"
                 + "\n".join(f"{i + 1}. {f}" for i, f in enumerate(j.planned_functions))
                 + "\n\n## Milestones\n" + ("\n".join(f"- {m}" for m in j.milestones) or "- none (one loop, m1)")
-                + f"\n\n## Roles\n{roles}\n\n## Loop\nmax_iterations={j.max_iterations} per milestone loop; token_cap={j.token_cap}\n"
+                + f"\n\n## Roles\n{roles}\n\n## Loop\nmax_iterations={j.max_iterations} per milestone loop; "
+                  f"max_run_rounds={j.max_run_rounds} across the run; token_cap={j.token_cap}\n"
                 + (f"\n## Research\n{research}\n" if research else ""))
         if self.follow_on:
             plan += "\n## Follow-on\n" + json.dumps(self.follow_on, ensure_ascii=False, indent=1) + "\n"
@@ -225,7 +246,8 @@ class Engine:
                 issue = decision_issue(entry)
                 raise Escalation(issue["reason"], CONDUCTOR_DECISION, entries=[issue], stop_calls=True)
 
-    def _build(self, plan: str, prev: str | None, improvements: list | None, milestone: str, rnd: int, extra: str):
+    def _build(self, plan: str, prev: str | None, improvements: list | None, milestone: str, rnd: int, extra: str,
+               *, candidate=False):
         if "builder" not in self.job.roles:
             raise Escalation("blocked: builder not assigned", "assign a builder for the required revision")
         res = self._call("builder", prompts.builder(self.job, plan, self.spec, self.sources, prev, improvements, extra),
@@ -233,12 +255,21 @@ class Engine:
         art = re.search(r"^<<<ARTIFACT[ \t]*\r?\n(.*)\nARTIFACT>>>[ \t]*\r?$", res.text, re.S | re.M)
         if not art or res.incomplete:
             raise Escalation("builder returned no complete artifact block", "inspect calls/*build* and decide")
+        if candidate and res.returncode:
+            raise Escalation(f"fix builder exited with code {res.returncode}", "inspect the fix attempt")
         tail = res.text[art.end():]
         chg = re.search(r"^<<<CHANGES[ \t]*\r?\n(.*?)\nCHANGES>>>[ \t]*\r?$", tail, re.S | re.M)
-        self.v += 1
-        self._artifact_path(self.v).write_text(art.group(1), encoding="utf-8")
-        (self.log.dir / "artifacts" / f"v{self.v}.changes.md").write_text(chg.group(1) if chg else "(no change note)", encoding="utf-8")
-        self.log.event(f"builder wrote v{self.v} (change note artifacts/v{self.v}.changes.md)")
+        version = self.v + 1
+        folder = self.log.dir / ("qafix" if candidate else "artifacts")
+        folder.mkdir(exist_ok=True)
+        path = folder / self._artifact_path(version).name
+        path.write_text(art.group(1), encoding="utf-8")
+        note = folder / f"v{version}.changes.md"
+        note.write_text(chg.group(1) if chg else "(no change note)", encoding="utf-8")
+        if not candidate:
+            self.v = version
+        self.log.event(f"builder wrote {path.relative_to(self.log.dir).as_posix()} "
+                       f"(change note {note.relative_to(self.log.dir).as_posix()})")
         self._decisions(_builder_decisions(tail, chg))
         return art.group(1)
 
@@ -257,9 +288,10 @@ class Engine:
         self.log.event(f"v1: {note}")
         return path.read_text(encoding="utf-8")
 
-    def _review_one(self, role_name: str, artifact: str, milestone: str, rnd: int) -> dict | None:
+    def _review_one(self, role_name: str, artifact: str, milestone: str, rnd: int, *,
+                    version=None, extra="") -> dict | None:
         role = self.job.roles[role_name]
-        version = f"v{self.v}"
+        version = version or f"v{self.v}"
         replacement = role.extra.get("replacement")
         seats = [role]
         if replacement:
@@ -273,12 +305,23 @@ class Engine:
             p = (prompts.accuracy(r, version, artifact, self.spec, self.sources) if gates.review_letter(role_name) == "A"
                  else prompts.cold(r, version, artifact, self.spec))
             schema = schemas.review(role_name, r.seat)
+            check_models = r.cli == "claude" and not {"Agent", "Workflow"}.isdisjoint(tool_names(r))
             for attempt in range(MAX_REINVOKE + 1):
                 suffix = f"repl{attempt}" if idx else str(attempt)
                 tag = f"{milestone}_r{rnd}_{role_name}_{suffix}"
-                res = self._call(role_name, p, tag, milestone, rnd, assignment=r, schema=schema)
+                res = self._call(role_name, p + extra, tag, milestone, rnd, assignment=r, schema=schema)
                 try:
+                    if check_models:
+                        models = _output_models(self.log.dir / "calls" / f"{tag}_{r.seat}.seatlog.json")
+                        if len(models) > 1:
+                            raise gates.GateError(f"output from models {models}; one assigned model expected")
+                        if models and models[0] != r.model:
+                            raise gates.GateError(f"output from model {models[0]!r}; assigned model is {r.model!r}")
+                        if not models:
+                            self.log.event(f"review {role_name}/{r.seat} attempt {attempt + 1}: models not reported")
                     d = gates.validate_review(_json_reply(res), role=role_name, seat=r.seat)
+                    if d["artifact_version"] != version:
+                        raise gates.GateError(f"review artifact_version {d['artifact_version']!r} != dispatched version {version!r}")
                     self.log.write_json(f"reviews/{milestone}_r{rnd}_{role_name}_{r.seat}.json", d)
                     self.log.event(f"gate PASS review {role_name}/{r.seat}: verdict={d['verdict']}, issues={len(d['issues'])}")
                     return d
@@ -286,8 +329,9 @@ class Engine:
                     self.log.event(f"gate REJECT review {role_name}/{r.seat} attempt {attempt + 1}: {e}")
         return None
 
-    def _review_set(self, milestone: str, rnd: int) -> list:
-        dc = access.double_check_state(self.job, session_id=self.session_id, run_round=self.run_round)
+    def _review_set(self, milestone: str, rnd: int, *, run_round=None) -> list:
+        dc = access.double_check_state(self.job, session_id=self.session_id,
+                                       run_round=self.run_round if run_round is None else run_round)
         self.log.write_json("double_check.json", {**dc, "milestone": milestone, "round": rnd})
         names = primary_reviewers(self.job.roles)
         if dc["active"]:
@@ -318,16 +362,25 @@ class Engine:
             artifact = self.supplied_text if self.follow_on else None
             for k, milestone in enumerate(j.milestones or ["m1"], start=1):
                 mk = f"m{k}"
-                artifact = self._milestone_loop(plan, mk, artifact)
+                artifact, cap_reason = self._milestone_loop(plan, mk, artifact)
+                artifact_state = f"final version v{self.v}" if self.v else "no artifact was built"
+                reasons = f"loop ended; {artifact_state}; stopped_by_cap={self.stopped_by_cap}"
+                if cap_reason:
+                    reasons += f". {cap_reason}"
                 self._agree("milestone", f"milestone_{mk}", f"declare milestone {mk} ({milestone}) reached",
-                            f"loop ended; final version v{self.v}; stopped_by_cap={self.stopped_by_cap}",
-                            f"ARTIFACT v{self.v}:\n{artifact}\n\nLAST VERDICT:\n{json.dumps(self.verdicts[-1] if self.verdicts else {}, ensure_ascii=False)}")
+                            reasons,
+                            f"ARTIFACT v{self.v}:\n{artifact or ''}\n\nLAST VERDICT:\n{json.dumps(self.verdicts[-1] if self.verdicts else {}, ensure_ascii=False)}")
                 self.require_gate(f"milestone_{mk}")
             if "qa_qc" in j.roles:
                 self.milestone, self.round = "qa", 0
                 artifact = self._qa_phase(artifact)
-                finish_reason = "QA/QC passed"
-                qa_evidence = (self.log.dir / "qa.json").read_text(encoding="utf-8")
+                qa_evidence = json.dumps(self.qa_summary, ensure_ascii=False, indent=1)
+                if self.qa_summary["qa"] == "unavailable":
+                    finish_reason = "final milestone agreed; QC report unavailable"
+                    qa_evidence = f"QC report unavailable: {self.qa_summary['qa_error']}\n\n{qa_evidence}"
+                else:
+                    finish_reason = "final milestone agreed; advisory QC findings and fix disposition recorded"
+                    qa_evidence = (self.log.dir / "qa.json").read_text(encoding="utf-8") + "\n\n" + qa_evidence
             else:
                 self.log.event(NO_QC_ROLE)
                 finish_reason = "judge agreed to the final milestone"
@@ -349,6 +402,7 @@ class Engine:
             self.preflight_error = str(e)
             if isinstance(e, selection.SelectionError):
                 use_auditor = False
+                self.preflight_exit_code = e.returncode
             self.log.event("PREFLIGHT FAILED: " + " ".join(self.preflight_error.splitlines()))
         finally:
             self._audit(use_seat=use_auditor and not preflight_only)
@@ -428,8 +482,11 @@ class Engine:
         except (continuation.FollowOnError, KeyError, TypeError) as e:
             raise Escalation(f"follow-on refused: {e}", REASSIGNMENT, stop_calls=True) from e
 
-    def _milestone_loop(self, plan: str, mk: str, artifact: str | None) -> str:
+    def _milestone_loop(self, plan: str, mk: str, artifact: str | None) -> tuple[str | None, str]:
         j = self.job
+        self.milestone, self.round = mk, 0
+        if self._run_cap(f"before {mk}"):
+            return artifact, f"max_run_rounds={j.max_run_rounds} withheld all rounds for {mk}; artifact v{self.v} unchanged"
         improvements = None
         if self.follow_on and mk == "m1":
             improvements = self.follow_on["carried"]["improvements"]
@@ -467,13 +524,16 @@ class Engine:
             self.unfixable += [i for r in reviews for i in r["issues"] if not i["fixable_in_loop"]]
             if verdict["improvement_necessary"] == "no":
                 self.log.event(f"judge: improvement_necessary=no -> exit loop at {mk} r{rnd}")
-                return artifact
+                return artifact, ""
+            if self._run_cap(f"at {mk} r{rnd}"):
+                return artifact, (f"max_run_rounds={j.max_run_rounds} stopped the requested revision at {mk} r{rnd}; "
+                                  f"artifact v{self.v} unchanged")
             if rnd == j.max_iterations:
                 self.stopped_by_cap = True
                 self.log.event(f"stopped by cap: max_iterations={j.max_iterations} reached at {mk}")
-                return artifact
+                return artifact, ""
             improvements = verdict["improvements"]
-        return artifact
+        return artifact, ""
 
     def _seat_rulings(self, rulings):
         entries, issues = [], []
@@ -523,6 +583,7 @@ class Engine:
         functions = self.job.planned_functions
         prompt = prompts.qa(functions, f"v{self.v}", artifact, role.seat)
         schema = schemas.qa(len(functions))
+        last_error = ""
         for attempt in range(MAX_REINVOKE + 1):
             res = self._call("qa_qc", prompt, f"{tag}_{attempt}", schema=schema)
             try:
@@ -530,54 +591,109 @@ class Engine:
                 self.log.write_json(f"{tag}.json", d)
                 return d
             except (gates.GateError, TypeError) as e:
+                last_error = str(e)
                 self.log.event(f"gate REJECT {tag} attempt {attempt + 1}: {e}")
-        raise Escalation("no valid QA/QC result", "run QA/QC manually")
+        raise gates.GateError(last_error)
 
     def _qa_phase(self, artifact: str) -> str:
-        q = self._qa(artifact, "qa")
-        fails = [r for r in q["results"] if r["result"] == "fail"]
-        self.log.event(f"QA/QC v{self.v}: {len(q['results']) - len(fails)} pass, {len(fails)} fail")
-        if not fails:
+        try:
+            q = self._qa(artifact, "qa")
+        except gates.GateError as e:
+            reason = "no valid QC report" if self.v else "no artifact built"
+            self.qa_summary = {"qa": "unavailable", "qa_version": f"v{self.v}", "qa_error": str(e),
+                               "qa_fix": {"status": "skipped", "reason": reason}}
+            self.log.event(f"QC report unavailable for v{self.v}: {e}")
             return artifact
-        rec = self._agree("qa_failure_handling", "qa_failure_handling", "handle QA failures with one bounded fix",
-                          "failures look fixable within the failed functions", json.dumps(q, ensure_ascii=False))
-        if not rec["agree"]:
-            raise Escalation("QA/QC failed and the judge did not agree to handle it automatically", "decide how to fix the QA failures")
+        findings = [
+            {"id": row["id"], "function": function, "kind": row["kind"], "note": row["note"]}
+            for function, row in zip(self.job.planned_functions, q["results"]) if row["result"] == "fail"
+        ]
+        real = [f for f in findings if f["kind"] == "real"]
+        counts = {"pass": len(q["results"]) - len(findings), "fail": len(findings),
+                  "real": len(real), "cosmetic": len(findings) - len(real)}
+        self.qa_summary = {"qa": "advisory", "qa_version": f"v{self.v}", "qa_findings": findings,
+                           "qa_counts": counts, "qa_fix": {"status": "not requested"}}
+        self.log.write_json("qa_findings.json", findings)
+        self.log.event(f"QC findings (advisory) for v{self.v}: {counts['real']} real, "
+                       f"{counts['cosmetic']} cosmetic (qa_findings.json)")
+        if not self.v:
+            outcome = {"status": "skipped", "reason": "no artifact built"}
+        elif not self.job.qa_fix:
+            return artifact
+        elif not real:
+            outcome = {"status": "skipped", "reason": "no real findings"}
+        elif self._run_cap("before the QC fix"):
+            outcome = {"status": "skipped", "reason": "max_run_rounds reached"}
+        elif "builder" not in self.job.roles:
+            outcome = {"status": "skipped", "reason": "no builder assigned"}
+        else:
+            try:
+                artifact, outcome = self._bounded_fix(q, real, artifact)
+            except gates.DecisionError as e:
+                self.qa_summary["qa_fix"] = {"status": "interrupted", "reason": str(e)}
+                self.log.event(f"QC fix interrupted: {e} (final v{self.v})")
+                raise
+            except Escalation as e:
+                if e.stop_calls:
+                    self.qa_summary["qa_fix"] = {"status": "interrupted", "reason": e.reason}
+                    self.log.event(f"QC fix interrupted: {e.reason} (final v{self.v})")
+                    raise
+                outcome = {"status": "not accepted", "reason": e.reason}
+        self.qa_summary["qa_fix"] = outcome
+        self.log.event(f"QC fix {outcome['status']}: {outcome['reason']} (final v{self.v})")
+        return artifact
+
+    def _bounded_fix(self, q, real, original):
         self.milestone, self.round = "qafix", 1
-        names = [n for n in self._review_set("qafix", 1) if gates.review_letter(n) == "A"]
+        names = [n for n in self._review_set("qafix", 1, run_round=self.run_round + 1)
+                 if gates.review_letter(n) == "A"]
         if not names:
-            raise Escalation("bounded fix has no accuracy reviewer assigned", "assign an accuracy reviewer for the fix")
-        failed_txt = [f"[QA-{r['id']}] fix only this failed function: {self.job.planned_functions[int(r['id'][1:]) - 1]} ({r.get('note', '')})"
-                      for r in fails]
+            return original, {"status": "skipped", "reason": "no accuracy reviewer assigned"}
+        self.run_round += 1
+        self.qa_summary["qa_fix"] = {
+            "status": "interrupted", "reason": f"fix started at run-wide round {self.run_round} and did not complete",
+        }
+        self.log.event(f"QC fix starts at run-wide round {self.run_round}")
+        work = [f"[QA-{f['id']}] {f['function']}: {f['note']}" for f in real]
+        scope = "Change only the functions listed below to address their real QC findings."
         plan = (self.log.dir / "plan.md").read_text(encoding="utf-8")
-        artifact = self._build(plan, artifact, failed_txt if False else ["Bounded fix: change only what the failed functions need; no new functions; "
-                                                "do not touch passing functions."] + failed_txt, "qafix", 1, "")
-        fix_reviews = [self._review_one(n, artifact, "qafix", 1) for n in names]
+        fixed = self._build(plan, original, [scope, *work], "qafix", 1, "", candidate=True)
+        version = self.v + 1
+        comparison = (f"\n===== FIX SCOPE =====\n{scope}\n" + "\n".join(work)
+                      + f"\n===== PRE-FIX ARTIFACT v{self.v} =====\n{original}\n")
+        fix_reviews = [self._review_one(n, fixed, "qafix", 1, version=f"v{version}", extra=comparison) for n in names]
+        for review, name in zip(fix_reviews, names):
+            if review is not None:
+                self.log.write_json(f"reviews/qafix_{name}_{review['seat']}.json", review)
         if any(r is None for r in fix_reviews):
-            raise Escalation("bounded fix has no valid accuracy review", "review the fix yourself")
-        for r, n in zip(fix_reviews, names):
-            self.log.write_json(f"reviews/qafix_{n}_{r['seat']}.json", r)
-        judge = self.job.roles["judge"]
-        prompt = prompts.qa_fix_acceptance(q, fix_reviews, artifact, judge.model)
+            return original, {"status": "not accepted", "reason": "incomplete accuracy review set"}
+        try:
+            gates.check_unique_ids(fix_reviews)
+        except gates.GateError as e:
+            return original, {"status": "not accepted", "reason": str(e)}
+        prompt = prompts.qa_fix_acceptance(q, fix_reviews, fixed, self.job.roles["judge"].model) + comparison
         schema = schemas.qa_fix_acceptance()
         for attempt in range(MAX_REINVOKE + 1):
             tag = "qafix_acceptance" if attempt == 0 else f"qafix_acceptance_retry{attempt}"
-            res = self._call("judge", prompt, tag, schema=schema)
+            res = self._call("judge", prompt, tag, "qafix", 1, schema=schema)
             try:
                 acc = gates.validate_qa_fix_acceptance(_json_reply(res), fix_reviews)
                 break
             except gates.GateError as e:
                 self.log.event(f"gate REJECT qa_fix_acceptance attempt {attempt + 1}: {e}")
-                if attempt == MAX_REINVOKE:
-                    raise Escalation(f"invalid qa_fix_acceptance: {e}", "decide whether to accept the fix") from e
+        else:
+            return original, {"status": "not accepted", "reason": "no valid fix acceptance"}
         self.log.write_json("verdicts/qafix_judge.json", acc)
         if not acc["accept"]:
-            raise Escalation("judge did not accept the bounded fix", "decide how to fix the QA failures")
-        q2 = self._qa(artifact, "qa_rerun")
-        if any(r["result"] == "fail" for r in q2["results"]):
-            raise Escalation("QA/QC failed again after the bounded fix", "decide; no second bounded fix is allowed")
-        (self.log.dir / "qa.json").write_text(json.dumps(q2, ensure_ascii=False, indent=1), encoding="utf-8")
-        return artifact
+            return original, {"status": "not accepted", "reason": acc["reasons"]}
+        # Follow-on readers select the highest version in artifacts/. Publish the artifact last.
+        path = self._artifact_path(version)
+        stage = self.log.dir / "qafix"
+        note = f"v{version}.changes.md"
+        (stage / note).replace(path.parent / note)
+        (stage / path.name).replace(path)
+        self.v = version
+        return fixed, {"status": "accepted", "reason": acc["reasons"]}
 
     def _digest(self) -> str:
         files = sorted(str(p.relative_to(self.log.dir)).replace("\\", "/") for p in self.log.dir.rglob("*")
@@ -586,6 +702,7 @@ class Engine:
         issues = read_list(self.log.dir / "issue_ups.json")
         digest = {
             "job": self.job.name, "status": self.status, "final_version": f"v{self.v}", "stopped_by_cap": self.stopped_by_cap,
+            "run_rounds": self.run_round, "max_run_rounds": self.job.max_run_rounds,
             "verdicts": [{k: v for k, v in d.items() if k != "_driving"} for d in self.verdicts],
             "rejected_items": self.rejected_items, "unfixable_issues": self.unfixable, "replacements": self.replacements,
             "cutoffs": self.log.cutoffs, "tokens_total": self.log.total_tokens(), "tokens": self.log.tokens,
@@ -593,6 +710,7 @@ class Engine:
             "counts": {"decide_and_go": sum(d["code_route"] == "proceed" for d in decisions), "issue_ups": len(issues),
                        "defects": sum(d["defect"] is not None for d in decisions)},
             "process": (self.log.dir / "process.md").read_text(encoding="utf-8"), "files": files,
+            **self.qa_summary,
         }
         if "qa_qc" not in self.job.roles:
             digest["qa"] = "not configured"
@@ -607,8 +725,11 @@ class Engine:
                 text = self._call("auditor", prompts.auditor(digest), "audit").text.strip()
             except Exception as e:
                 self.log.event(f"auditor seat failed: {e}")
+        data = json.loads(digest)
         if not text:
-            text = _fallback_audit(json.loads(digest))
+            text = _fallback_audit(data)
+        elif data.get("qa") in ("advisory", "unavailable"):
+            text += "\n\n" + _qc_audit(data)
         (self.log.dir / "AUDIT.md").write_text(text + "\n", encoding="utf-8")
 
 
@@ -636,11 +757,26 @@ def _assignment_record(role):
     return result
 
 
+def _qc_audit(d: dict) -> str:
+    if d["qa"] == "unavailable":
+        lines = ["## QC report unavailable", "", f"Version submitted: {d['qa_version']}.",
+                 f"Last gate error: {d['qa_error']}"]
+    else:
+        lines = ["## QC findings (advisory)", "",
+                 f"QC read {d['qa_version']}. Evidence: qa.json and qa_findings.json.", ""]
+        lines += [f"- {f['id']} ({f['kind']}) {f['function']} — {f['note']}" for f in d["qa_findings"]] or ["- none"]
+    fix = d["qa_fix"]
+    lines += ["", f"QC fix: {fix['status']}" + (f" — {fix['reason']}" if "reason" in fix else "")]
+    return "\n".join(lines)
+
+
 def _fallback_audit(d: dict) -> str:
     lines = [f"# Audit — {d['job']}", "", f"**Outcome:** {d['status']}; final version {d['final_version']}; "
              f"stopped by cap: {d['stopped_by_cap']}; tokens: {d['tokens_total']}."]
     if d.get("qa") == "not configured":
         lines += ["", NO_QC_ROLE]
+    elif d.get("qa") in ("advisory", "unavailable"):
+        lines += ["", _qc_audit(d)]
     lines += ["", "## Judge verdicts"]
     for v in d["verdicts"]:
         lines.append(f"- {v.get('artifact_version')}: improvement necessary = {v['improvement_necessary']} "

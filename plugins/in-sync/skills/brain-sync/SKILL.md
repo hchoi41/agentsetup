@@ -79,7 +79,7 @@ Tasks and owning context
 
 Names
 <name> → <meaning>
-<Resolved names file path or "session-only">
+<Resolved names file path, or the word `session-only` when there is no active project or operation; always write this line, even when no names are defined>
 
 Steps from evidence to claim
 1. <Starting observation> — <supporting fact or test>

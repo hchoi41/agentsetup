@@ -79,8 +79,10 @@ def agreement(decision_type: str) -> dict:
 
 
 def qa(function_count: int) -> dict:
-    result = _object(id={"type": "string", "pattern": "^Q[1-9][0-9]*$"},
-                     result=_string("pass", "fail"), evidence=_string(), note=_string())
+    fields = {"id": {"type": "string", "pattern": "^Q[1-9][0-9]*$"}, "evidence": _string(), "note": _string()}
+    # Each closed object requires all its properties, including on strict vendor routes.
+    result = {"anyOf": [_object(**fields, result=_fixed("pass")),
+                        _object(**fields, result=_string("pass", "fail"), kind=_string("real", "cosmetic"))]}
     return {"title": "qa", **_object(
         role=_fixed("qa_qc"), seat=_string(), artifact_version=_string(),
         results=_array(result, minItems=function_count, maxItems=function_count),

@@ -11,6 +11,7 @@ from .role_names import (DEFAULT_STAGE, MANDATORY, OPTIONAL, PAIR, PRIMARY, STAG
 from .seats import can_check_sources, resolve_read_dirs
 
 CLIS = ("claude", "codex", "copilot", "fake", "internal")
+DEFAULT_ROUNDS = 10
 MAX_ITERATIONS_PER_MILESTONE = 12
 
 
@@ -49,7 +50,7 @@ class Job:
     artifact_name: str
     milestones: list
     planned_functions: list
-    max_iterations: int = 3
+    max_iterations: int = DEFAULT_ROUNDS
     token_cap: int | None = None
     double_check: dict = field(default_factory=lambda: {"enabled": False})
     double_check_source: str = "default"
@@ -61,6 +62,8 @@ class Job:
     preset_report: dict | None = None
     artifact: Path | None = None
     structured_output: bool = True
+    max_run_rounds: int = DEFAULT_ROUNDS
+    qa_fix: bool = False
 
     @property
     def intent(self) -> str:
@@ -95,12 +98,29 @@ def no_reviewer_reason(roles: dict) -> str:
     return reason
 
 
+def _round_limit(raw, key, scope):
+    value = raw.get(key, DEFAULT_ROUNDS)
+    message = (f"{key} must be a whole number from 1 to {MAX_ITERATIONS_PER_MILESTONE} {scope} "
+               f"({MAX_ITERATIONS_PER_MILESTONE} is the maximum tikitaka)")
+    if isinstance(value, str):
+        try:
+            value = int(value)
+        except ValueError:
+            raise ConfigError(message) from None
+    if type(value) is not int or not 1 <= value <= MAX_ITERATIONS_PER_MILESTONE:
+        raise ConfigError(message)
+    return value
+
+
 def validate_job(raw: dict, *, path: Path | None = None, config_source: str = "agent") -> Job:
     base = path.parent if path else Path.cwd()
     job_name = raw.get("name") or (path.stem if path else "job")
     structured_output = raw.get("structured_output", True)
     if not isinstance(structured_output, bool):
         raise ConfigError("'structured_output' must be a boolean")
+    qa_fix = raw.get("qa_fix", False)
+    if not isinstance(qa_fix, bool):
+        raise ConfigError("'qa_fix' must be a boolean")
     report = None
     if "preset" in raw:
         try:
@@ -151,16 +171,8 @@ def validate_job(raw: dict, *, path: Path | None = None, config_source: str = "a
     undefined = [n for n in raw.get("require_logins", []) if n not in (raw.get("login_commands") or {})]
     if undefined:
         raise ConfigError(f"require_logins names without a command in login_commands: {undefined}")
-    mi = raw.get("max_iterations", 3)
-    if isinstance(mi, str):
-        mi = int(mi)
-    if mi < 1:
-        raise ConfigError("max_iterations must be >= 1")
-    if mi > MAX_ITERATIONS_PER_MILESTONE:
-        raise ConfigError(
-            f"max_iterations must be at most {MAX_ITERATIONS_PER_MILESTONE} per milestone loop "
-            f"({MAX_ITERATIONS_PER_MILESTONE} is the maximum tikitaka)"
-        )
+    mi = _round_limit(raw, "max_iterations", "per milestone loop")
+    mr = _round_limit(raw, "max_run_rounds", "across the run")
     tc = raw.get("token_cap")
     spec = raw.get("spec")
     if not spec:
@@ -179,7 +191,8 @@ def validate_job(raw: dict, *, path: Path | None = None, config_source: str = "a
         artifact_name=raw.get("artifact_name", "artifact.md"),
         milestones=list(raw.get("milestones", [])),
         planned_functions=list(raw.get("planned_functions", [])),
-        max_iterations=int(mi),
+        max_iterations=mi,
+        max_run_rounds=mr,
         token_cap=int(tc) if tc is not None else None,
         double_check=dc,
         double_check_source=dc_source,
@@ -191,6 +204,7 @@ def validate_job(raw: dict, *, path: Path | None = None, config_source: str = "a
         preset_report=report,
         artifact=(base / artifact).resolve() if artifact is not None else None,
         structured_output=structured_output,
+        qa_fix=qa_fix,
     )
 
 

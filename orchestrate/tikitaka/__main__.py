@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from . import access, follow_on, gates, preflight, profiles, selection
-from .config import PresetConfigError, load_job
+from .config import ConfigError, PresetConfigError, load_job
 from .engine import Engine, Escalation
 from .runlog import RunLog, append_records, decision_issue, record_decision
 
@@ -89,6 +89,9 @@ def main(argv=None) -> int:
             RunLog(run_dir).issue_up(reason, "have the user correct the preset selection, assignment or table", None, 0)
         print(f"{reason}\nescalated: {run_dir}")
         return 3
+    except ConfigError as e:
+        print(f"invalid job: {e}", file=sys.stderr)
+        return 1
     if a.project:
         job.project = a.project
     run_dir = _run_dir(a, job.name)
@@ -98,7 +101,6 @@ def main(argv=None) -> int:
         overrides.append({"roles": [role], "access": [e for e in envs.split(",") if e]})
     if a.follow_on:
         try:
-            # Even creating the destination lock must leave the predecessor untouched.
             follow_on.check_destination(run_dir, a.follow_on)
         except follow_on.FollowOnError as e:
             print(f"escalated: {e}")
@@ -114,7 +116,8 @@ def main(argv=None) -> int:
     if engine.preflight_error:
         print(engine.preflight_error)
     print(f"{status}: {run_dir}")
-    return {"finished": 0, "preflight_ok": 0, "escalated": 3}.get(status, 1)
+    return {"finished": 0, "preflight_ok": 0, "escalated": 3,
+            "preflight_failed": engine.preflight_exit_code}.get(status, 1)
 
 
 def _ask(question: str, input_fn=input) -> bool:

@@ -36,7 +36,7 @@ request. Use the publication authorization already in force; a clean check alone
 authorization to publish.
 
 1. **Identify and promote the exact source changes.** Skills live unpacked at
-   `agents_setup/<skill-name>/SKILL.md`; packages and generated adapters are outputs. Preserve
+   `agents_setup/<skill-name>/SKILL.md`, except a skill moved into a plugin, which is edited in its plugin source, published as `plugins/<plugin>/skills/<skill-name>/SKILL.md`; the hub's `skills/` copies are generated from it by `scripts/sync_agent_adapters.ps1` through the maintainer's source map (`scripts/skill_source_map.csv`, kept in the maintainer's hub and not shipped), and packages and adapters are outputs too. Preserve
    originals and local clauses. Do not fix only the public checkout: the next source rebuild
    would replace that edit.
 2. **Resolve every manifest input.** The `AGENTS_SETUP`, `HUB`, `PLAYGROUND` and `STAGED`
@@ -152,8 +152,11 @@ irm https://raw.githubusercontent.com/hchoi41/agentsetup/main/Bootstrap.ps1 -Out
 & "$env:TEMP\Bootstrap.ps1" -Destination <target>
 ```
 
-Already have the cache repo on this machine? Run `.\Get-AgentSetup.ps1 -Destination <target>`
-from it directly — Bootstrap is only the network-facing step zero.
+Already have the cache repo on this machine? Run `.\Bootstrap.ps1 -Destination <target>` from it
+(add `-CacheRoot <that folder>` if it is not the default `%LOCALAPPDATA%\AgentSetup\repo`):
+it fast-forwards the cache and then starts the updated installer in a fresh process (it refuses a
+cache with local changes or a different origin). Running
+`.\Get-AgentSetup.ps1` directly from an older cache runs that cache's older installer.
 
 Then confirm with the user:
 

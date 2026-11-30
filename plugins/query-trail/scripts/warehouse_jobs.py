@@ -1,7 +1,7 @@
 """warehouse_jobs.py: the side-query runner for P2 discovery, P8 trace lookups and P9 logic inputs (design spec v1 sections 2.2 P2, P8, P9, 5.2, 6.2, 6.3; D-08, D-12).
 
 discover.py, trace.py and logic_tests.py never touch the network; they write the queries they need and read
-results from files (NOTES_stage2b interface table: "2a runner"). This script is that runner. Every query goes
+results from files (the "2a runner" step). This script is that runner. Every query goes
 through the same controls as a step job (run_steps.py):
 
 - the statement and function allow-list (compile.check_allowlist: one SELECT or WITH, no forbidden pattern);

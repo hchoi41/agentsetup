@@ -1,6 +1,6 @@
 {
   "name": "agent-setup",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Skills for publishing and installing the agent setup, bringing repository changes back into the local setup, and choosing optional agent CLIs.",
   "license": "MIT",
   "keywords": ["setup", "installation", "skills", "github", "cli", "hooks"]

@@ -43,6 +43,7 @@ Before creating any other file or folder, propose its path, including any new `1
 After a successful move and before restarting runners:
 
 - Carry existing descriptions forward. Set the root `FOLDER.md` status to `operation` and update its key paths. Supply any missing root or `20.PROCESS` description with one or two lines of purpose, status and key paths. Carry `10.INPUT` and `30.OUTPUT` intact. Stage missing or revised descriptions for either protected folder at `<root>/20.PROCESS/folder_md_awaiting_max/<subfolder>/FOLDER.md` for the user. Report each staged destination as `awaiting the user`.
+- After carrying the descriptions forward, run `python "<scripts>/check_folder_policy.py" scan` from the workspace root with no path argument to check every project and operation root. For each `missing_description` or `empty_description` finding on the converted root, fill in or stage the description as directed above, then run the scan again. Report every other finding on the converted root and every finding on another root to the user with the affected path and the remaining step. Report any finding that persists on the rescan the same way. Keep the folder at its new path and complete the approved live-reference repairs regardless of scan findings. If the checker is unavailable, tell the user the scan did not run and continue with the remaining steps.
 - Keep the address workbook with the folder. If absent, run `python "<scripts>/build_address_index.py" backfill "<root>"` to create the base only, without overwriting. Record the current workbook path in the conversion or revision RAM, or a to-do if the workbook and builder are both missing.
 - Keep any existing data-analysis layout. Only when the user says the work is data analysis, use `python "<scripts>/check_folder_policy.py" data-layout "<root>/20.PROCESS"` to supply missing `Static/Sandbox`, `Static/Live`, `Connected/Sandbox` and `Connected/Live` folders with `FOLDER.md` in both parents and all four children. Static holds saved extracts, Connected uses live connections, Sandbox holds trials and Live holds only actual output.
 
@@ -95,7 +96,7 @@ If nothing repeats, this is not an operation. Stop, and point to `project-comple
    pwsh -NoProfile -File scripts/operation_name.ps1 -Action ToOperation -FolderName "{project_folder}"
    ```
    For a returning operation, read its recipe/RAM lineage and pass `-PreviousOperationFolderName "{previous_operation_folder}"` to reuse the recorded version instead of resetting to v0.01. Add `-IncrementVersion` only when this conversion includes a deliberate operation revision; show the chosen version in the plan. For a documented legacy operation that never had a version, omit the previous-name argument and begin v0.01; record that legacy-unversioned evidence. If records conflict, or a previously versioned operation has an unknown last version, resolve that before proceeding. Legacy or malformed names need an explicit source-to-target mapping; never invent a date from filesystem timestamps. Record the returned `target` as `{operation_folder}`. Check the destination, dashboard and registry for collisions or another active version of the same operation; do not skip a version automatically.
-5. **The paths that will break.** Search for the project's current path — absolute, and `01.PROJECT/{project_folder}` — in the project's own scripts and recipe, in the workspace `scripts/` folder, and in every runner the user named. Record each hit with its file and line. A moved folder with a stale path in a scheduled script fails on a schedule, with nobody watching.
+5. **The paths that will break.** Search for the project's current path — absolute, and `01.PROJECT/{project_folder}` — in the project's own scripts and recipe, in the workspace `scripts/` folder, and in every runner the user named. Record each hit with its file and line. Read `00.ABOUT/PROJECT_REGISTRY.json` to identify the converted entry and each other entry whose paths point into the folder being moved. A moved folder with a stale path in a scheduled script fails on a schedule, with nobody watching.
 
 ### Step 4: Present the Conversion Plan (Confirmation Gate)
 
@@ -108,15 +109,17 @@ If nothing repeats, this is not an operation. Stop, and point to `project-comple
 > - **Move and rename:** `01.PROJECT/{project_folder}/` → `10.OPERATION/{operation_folder}/`
 > - **Identity:** {original creation date, previous version or first conversion, new version}; registry slug preserved
 > - **Paths that will break:** {each hit, or "none found"}
+> - **Registry entries to update:** {name the converted entry and each other entry whose paths point into the folder being moved}. Do you approve edits to these entries? If you approve the conversion but decline the registry edits, the folder moves and you will need to update the listed entries yourself. The new row stays OFF, the runners stay disabled and the Step 7 status update waits until the move and repaired references are verified.
 > - **Still manual:** {repeating steps not yet code, or "none"}
 > - **Switch at start:** {ON / OFF}
 > - **Index:** PROJECT_INDEX.md status → `operation`
 >
 > Proceed?
 
-Wait for the user's confirmation. This gate is never skipped: the move changes paths other things depend on.
+This gate is never skipped: the move changes paths other things depend on. Before starting Step 5, write the full conversion plan in your reply. On the "Registry entries to update" line, name the converted entry and every other entry whose paths point into the folder being moved. Skip the wait only if the user's earlier words answer both gate questions. "Treat every confirmation gate as auto" and "I approve the plan, including its registry edits" each approve both the conversion and the listed registry edits. Apply each answer as given. If the user approved the conversion but said no to the registry edits, follow the declined branch in Step 5.5. A task-only "go ahead" or "just do it" leaves the gate unanswered. Show the plan and wait for any answer still needed.
 
 ### Step 5: Convert
+Before any action in this step, the Step 4 plan, with its Registry entries line, must already be in your reply. If it is not, write it now, then continue.
 
 In this order:
 
@@ -126,13 +129,17 @@ In this order:
 
 3. **Add the dashboard row, switched OFF.**
    `scripts/operation_switch.ps1 add {operation_folder} -Cadence "{cadence}" -Runner "{runner}"`
-   The script creates `10.OPERATION/` and the dashboard when they are missing. If the workspace has no `scripts/operation_switch.ps1`, copy this skill's `scripts/operation_switch.ps1` there first.
+   The script creates `10.OPERATION/` and the dashboard when they are missing. If the workspace has no `scripts/operation_switch.ps1`, copy this skill's `scripts/operation_switch.ps1` there first. If neither copy is available, keep the runners disabled, ask the user to add the row with its switch OFF and report the addition as a remaining step. Continue once the exact new row exists with its switch OFF. If it does not exist yet, record the pending row in RAM, keep the folder in `01.PROJECT/`, report the remaining step and stop here; resume at Step 5.4 once the row exists with its switch OFF.
 
-4. **Move and rename the folder** `01.PROJECT/{project_folder}/` → `10.OPERATION/{operation_folder}/`. Recheck that the source is the intended folder, the resolved source/destination are inside this workspace, and the destination is absent; move the entire folder without merging or overwriting. Preserve its contents and record the old/new names in the recipe identity section. After the move, `10.INPUT/` has the operation-input access rule: read-only except for separately authorized writes. The project permission to create and edit input files does not carry into the operation. Deleting an input file or folder requires Max's explicit permission; approving conversion does not authorize deleting its inputs. If this session cannot move folders on the device (a cloud session), leave the move as one explicit instruction for the user or a local agent and **stop here**: the switch stays OFF and the runners stay disabled until the folder has moved. Record the pending move in RAM, preserving the preconversion index status, deadline and current path. Do not perform the success status update in Step 7 until the move and live-reference repairs are verified. Any failure follows the same pending branch: keep runners disabled and the switch OFF, and report the exact remaining steps.
+4. **Move and rename the folder** `01.PROJECT/{project_folder}/` → `10.OPERATION/{operation_folder}/`. Recheck that the source is the intended folder, the resolved source/destination are inside this workspace, and the destination is absent; move the entire folder without merging or overwriting. Preserve its contents and record the old/new names in the recipe identity section. After the move, `10.INPUT/` has the operation-input access rule: read-only except for separately authorized writes. The project permission to create and edit input files does not carry into the operation. Deleting an input file or folder requires the user's explicit permission; approving conversion does not authorize deleting its inputs. If this session cannot move folders on the device (a cloud session), leave the move as one explicit instruction for the user or a local agent. If the folder has not moved, keep the switch OFF and the runners disabled. In that case, record the pending move in RAM, preserve the preconversion index status, deadline and current path, report the exact remaining steps and **stop here**. Once the folder has moved, continue to Step 5.5. Do not perform the success status update in Step 7 until the move and live-reference repairs are verified.
 
 5. **Fix the live paths and identity references** found in Step 3, including registry root/output paths and current index links. Preserve the registry canonical slug; add old/new folder aliases only to that existing identity. Historical transcripts, old RAM and outputs retain their original paths. Anything outside the workspace needs the user's confirmation first.
 
-6. **Put the gate in every runner.** Verify the target exists, the source is absent, the exact new dashboard row is OFF, registry/current links resolve, and the gate returns OFF before enabling a runner again. Leave the runner disabled if any reference is unresolved. A run checks its switch before it does anything else:
+   The hub's rules keep `00.ABOUT` read-only except for `PROJECT_INDEX.md`. The user curates the entries in `PROJECT_REGISTRY.json`. At the Step 4 confirmation gate, list the converted entry and every other entry whose paths point into the folder being moved. Ask the user once, as part of that plan, to approve the edits to those exact entries. Update only the listed entries and only after the user approves those edits. Change no other file under `00.ABOUT`. If the user approved the conversion but declined the registry edits, leave the registry untouched, keep the new row OFF and the runners disabled, and skip the Step 7 success status update. In a new RAM checkpoint and in the reply, name the entries the user must update and the paths to repair. State that after the user updates them, Step 5.6 verifies the move, repaired references and OFF gate before any runner is enabled. Stop here.
+
+   The hub's conversion rule requires the live paths and dashboard key to change together on an approved conversion. The user edits the dashboard or requests an edit through `scripts/operation_switch.ps1`. The approved conversion is the user's request for item 3's `scripts/operation_switch.ps1 add`, which adds the row for the new operation folder with its switch OFF. Do not add the row again.
+
+6. **Put the gate in every runner.** Verify the target exists, the source is absent, the exact new dashboard row is OFF, registry/current links resolve, and the gate returns OFF before enabling a runner again. For the registry check, read `00.ABOUT/PROJECT_REGISTRY.json` with the Read tool, then use the Glob or Read tool to confirm that every root and output path of every listed entry resolves. Do not run `python -c` or any other command on the registry file. Leave the runner disabled if any reference is unresolved. A run checks its switch before it does anything else:
    - A PowerShell script — its first lines:
      ```powershell
      $global:LASTEXITCODE = 4
@@ -175,7 +182,7 @@ Do not copy the switch state here. The dashboard is the only place it lives.
 Present a concise summary:
 
 - New location: `10.OPERATION/{operation_folder}/` (or: the move that is still to be done)
-- Switch: ON or OFF, and the two ways to flip it — edit the cell in `OPERATIONS_DASHBOARD.md`, or `scripts/operation_switch.ps1 on|off {operation_folder}`
+- Switch: ON or OFF. The user can edit the cell in `OPERATIONS_DASHBOARD.md` or request a change through `scripts/operation_switch.ps1 on|off {operation_folder}`.
 - Cadence and runner
 - Where the gate was added, and any runner that still lacks it
 - Paths fixed, and paths left for the user
@@ -185,14 +192,16 @@ Present a concise summary:
 
 - **The project cannot yet complete one cycle:** Finish it first, or convert with the switch OFF. An operation that has never run clean is not switched on.
 - **A folder with this name already exists in `10.OPERATION/`:** Stop and ask.
-- **The runner lives on another device:** Add the row here and hand the user the gate lines for that device. Say plainly that the runner is not gated until those lines are in place.
+- **The runner lives on another device:** Use the local row from Step 5.3 and hand the user the gate lines for that device. Say plainly that the runner is not gated until those lines are in place.
 - **The workspace is not synced between devices (a local hub):** Its dashboard governs only what runs from that device. Say so when the runner is elsewhere.
 - **The user wants to pause an operation:** That is the switch — `OFF`. Not this skill, and not `projectify`.
 - **The dashboard has rows without folders, or folders without rows:** `scripts/operation_switch.ps1 status` lists them. A folder without a row never runs.
 
 ## Version an existing operation
 
-Only use this when the user requests a new revision of the operation itself. Calculate the exact next name with `scripts/operation_name.ps1 -Action NextVersion -FolderName "{current_operation_folder}"`. For a legacy date-first operation, use `-Action ToOperation` for its first v0.01 name, preserving its original date. Prepare the revision, old/new names and every live path/dashboard change for approval. An existing destination or another active lineage is a collision, not an automatic version skip.
+Only use this when the user requests a new revision of the operation itself. Calculate the exact next name with `scripts/operation_name.ps1 -Action NextVersion -FolderName "{current_operation_folder}"`. For a legacy date-first operation, use `-Action ToOperation` for its first v0.01 name, preserving its original date. Prepare the revision, old/new names and every live path/dashboard change for approval. Under the registry rule in Step 5.5, name the revised entry and every other entry with paths into the folder in the revision plan, edit the listed entries only if the user approves those edits, and follow this section's instructions for keeping both rows OFF and runners disabled if the user declines them. An existing destination or another active lineage is a collision, not an automatic version skip.
+
+Use `scripts/operation_switch.ps1` for every approved dashboard edit in the revision. If the script is unavailable, pause at the pending edit, ask the user to make it and report it as a remaining step. If removal is pending, keep the old row OFF until the user removes it.
 
 After approval: switch the old row OFF, disable its runner and finish any active cycle; preserve the prior recipe, update the recipe identity/version; add the new row OFF; verify resolved paths are inside the workspace and move/rename the whole folder without overwriting; fix current paths, registry references and runner gate keys; remove the old dashboard row only after the move succeeds. Record a RAM checkpoint and update the index. Restore the approved switch state only after validation. If any step fails or a move is deferred, keep both rows OFF and runners disabled, report the exact completed/remaining steps, and never claim the revision is active. Do not rewrite history or duplicate the folder tree for each cycle.
 

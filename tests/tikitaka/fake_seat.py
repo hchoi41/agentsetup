@@ -1,16 +1,24 @@
 """Deterministic fake seat for engine tests. Reads the prompt on stdin, answers by role.
+
 Scenario (JSON file in $TIKITAKA_FAKE_SCENARIO) keys:
   review_rounds_with_issue: int (default 1) - reviewers raise an issue through this version
   bad_review: bool                          - reviewers return garbage
+  review_overrides: {version: fields}       - replace fields in reviews of that version
   disagree: [decision types]                - judge disagrees on these
-  qa_fail_first: bool                       - first QA run fails Q1
+  mismatch_agreement: decision type         - judge answers a different proposed action
+  qa_fail_first: bool                       - first QA call fails Q1 with a real finding
+  qa_findings: {function ID: kind}          - report these failures with distinct notes
+  qa_omit_kind_first: bool                  - omit kind from the first call's failures
+  qa_accept: bool                           - judge's answer to the optional fix (default true)
   sleep: seconds                            - sleep before answering
   env_dump: path                            - append the env var names seen
-  builder_decisions: JSON value             - append a DECISIONS block to the first build
+  builder_decisions: JSON value             - append a DECISIONS block on builder_decision_build
+  builder_decision_build: int (default 1)   - build that returns the scripted decisions
   judge_decisions: JSON value               - add decisions to the first run-wide verdict
   rulings_by_round: {"10": [rulings]}       - add seat_rulings at the specified run-wide round
   source_reply: object or string            - source-check reply, or literal invalid text
-Only the serial builder and QA calls update the state file."""
+Only the serial builder and QA calls update the state file.
+"""
 import json
 import os
 import re
@@ -50,7 +58,7 @@ if "BUILDER" in head:
     build = count("builds")
     text = (f"<<<ARTIFACT\n# Artifact\n```sh\nrun me\n```\nFUNCTION-ALPHA is present and documented in full here.\n"
             f"TAIL-AFTER-CODE-BLOCK\nbuild {build}\nARTIFACT>>>\n<<<CHANGES\ninitial build\nCHANGES>>>")
-    if build == 1 and "builder_decisions" in sc:
+    if build == sc.get("builder_decision_build", 1) and "builder_decisions" in sc:
         text += "\n<<<DECISIONS\n" + json.dumps(sc["builder_decisions"]) + "\nDECISIONS>>>"
     out(text)
 elif "SOURCE CHECKER" in head:
@@ -63,13 +71,14 @@ elif "ACCURACY REVIEWER" in head or "COLD REVIEWER" in head:
         pref = re.search(r"Ids: prefix (\S+?-)\s", prompt).group(1)
         role = re.search(r'"role": "([a-z_0-9]+)"', prompt).group(1)
         seat = re.search(r'"seat": "([^"]+)"', prompt).group(1)
-        version = re.search(r'"artifact_version": "v(\d+)"', prompt)
+        version = re.search(r'"artifact_version": "(v\d+)"', prompt)[1]
         issues = []
-        if int(version.group(1)) <= sc.get("review_rounds_with_issue", 1):
+        if int(version[1:]) <= sc.get("review_rounds_with_issue", 1):
             issues = [{"id": pref + "1", "location": "s1", "problem": "p", "evidence": "e", "fix": "f",
                        "severity": "major", "fixable_in_loop": True}]
-        out(fence({"role": role, "seat": seat, "model": "fake", "artifact_version": "v" + version.group(1),
-                   "verdict": "revise" if issues else "approve", "issues": issues}))
+        out(fence({"role": role, "seat": seat, "model": "fake", "artifact_version": version,
+                   "verdict": "revise" if issues else "approve", "issues": issues,
+                   **sc.get("review_overrides", {}).get(version, {})}))
 elif "JUDGE in a tikitaka loop" in head:
     rev = prompt.split("===== REVIEWS (gate-validated) =====")[1].split("=====")[0]
     ids = re.findall(r'"id": "([AC]-[^"]+)"', rev)
@@ -84,19 +93,31 @@ elif "JUDGE in a tikitaka loop" in head:
         verdict["decisions"] = sc["judge_decisions"]
     out(fence(verdict))
 elif "proposes a major decision of type" in head:
-    t = re.search(r"type '([a-z_]+)'", head).group(1)
-    agree = t not in sc.get("disagree", [])
-    out(fence({"type": t, "proposal": {"by": "orchestrator", "action": "a", "reasons": "r"}, "role": "judge", "model": "fake",
-               "agree": agree, "reasons": "fine" if agree else "no"}))
+    reply, _ = json.JSONDecoder().raw_decode(prompt[prompt.index("{"):])
+    agree = reply["type"] not in sc.get("disagree", [])
+    if reply["type"] == sc.get("mismatch_agreement"):
+        reply["proposal"]["action"] = "unrelated action"
+    reply.update(model="fake", agree=agree, reasons="fine" if agree else "no")
+    out(fence(reply))
 elif head.startswith("You are QA/QC"):
     qa_call = count("qa")
-    n = len(re.findall(r"^Q\d+\. ", prompt, re.M))
-    fail_first = sc.get("qa_fail_first") and qa_call == 1
-    res = [{"id": f"Q{i + 1}", "result": "fail" if (fail_first and i == 0) else "pass",
-            "evidence": "FUNCTION-ALPHA is present and documented in full here.", "note": ""} for i in range(n)]
-    out(fence({"role": "qa_qc", "seat": "x", "artifact_version": "v", "results": res}))
+    failures = dict(sc.get("qa_findings", {}))
+    if sc.get("qa_fail_first") and qa_call == 1:
+        failures.setdefault("Q1", "real")
+    rows = []
+    for fid in re.findall(r"^(Q\d+)\. ", prompt, re.M):
+        row = {"id": fid, "result": "pass", "note": "", "evidence": "FUNCTION-ALPHA is present and documented in full here."}
+        if fid in failures:
+            row.update(result="fail", evidence="", note=f"QC note for {fid}")
+            if not (qa_call == 1 and sc.get("qa_omit_kind_first")):
+                row["kind"] = failures[fid]
+        rows.append(row)
+    seat = re.search(r'"seat": "([^"]+)"', prompt)[1]
+    version = re.search(r'"artifact_version": "(v\d+)"', prompt)[1]
+    out(fence({"role": "qa_qc", "seat": seat, "artifact_version": version, "results": rows}))
 elif "A bounded fix" in head:
-    out(fence({"accept": True, "reasons": "ok", "model": "fake"}))
+    accept = sc.get("qa_accept", True)
+    out(fence({"accept": accept, "reasons": "accepted within scope" if accept else "outside scope", "model": "fake"}))
 elif "AUDITOR" in head:
     out("# Audit\n\nFake audit with evidence links: verdicts/, reviews/.")
 else:

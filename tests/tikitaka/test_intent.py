@@ -105,11 +105,11 @@ def test_important_confirmation_requires_the_missing_test():
 
 def test_unknown_agreement_type_and_mismatched_reply():
     reply = {"type": "milestone_m1", "proposal": {"by": "orchestrator", "action": "approve"},
-             "role": "judge", "model": "model-alpha", "agree": True, "reasons": "done"}
+             "role": "judge", "model": "fixture", "agree": True, "reasons": "done"}
     with pytest.raises(gates.GateError) as error:
         gates.validate_agreement(reply, decision_type="milestone_m1")
     assert str(error.value) == ("unknown decision type 'milestone_m1'; accepted: plan_approval, milestone, "
-                                "qa_failure_handling, finish (a milestone gate key such as milestone_m1 is not a type)")
+                                "finish (a milestone gate key such as milestone_m1 is not a type)")
     with pytest.raises(gates.GateError, match="agreement type 'milestone_m1' != 'milestone'"):
         gates.validate_agreement(reply, decision_type="milestone")
 
@@ -248,7 +248,7 @@ def test_seat_ruling_gate_round_and_assignment():
 
 
 def test_round_ten_without_ruling_continues(job_raw, tmp_path, scenario):
-    job_raw["max_iterations"] = 11
+    job_raw.update(max_iterations=11, max_run_rounds=11)
     scenario(review_rounds_with_issue=10)
     directory = tmp_path / "run"
     assert run_job(job_raw, directory) == "finished"
@@ -257,7 +257,6 @@ def test_round_ten_without_ruling_continues(job_raw, tmp_path, scenario):
 
 
 def test_run_wide_ruling_and_follow_on_reassignment(job_raw, tmp_path, scenario):
-    # Local round 5 in m2 is run-wide round 10. v10 and r10 must sort after v9 and r9.
     job_raw.update(max_iterations=5, milestones=["first", "second"])
     scenario(review_rounds_with_issue=10, rulings_by_round={"10": [RULING]}, builder_decisions=[decision()])
     earlier = tmp_path / "earlier"
@@ -277,7 +276,6 @@ def test_run_wide_ruling_and_follow_on_reassignment(job_raw, tmp_path, scenario)
     assert "assigned again" in text(refused, "ESCALATION.md")
     assert not (refused / "calls").exists()
 
-    # A different physical script is a reassignment even with the same model.
     replacement = tmp_path / "another_seat.py"
     replacement.write_bytes(FAKE.read_bytes())
     job_raw["roles"]["accuracy_reviewer"]["script"] = str(replacement)
@@ -307,7 +305,7 @@ def preset(settings_root, roles):
     (settings_root / "agents.txt").write_text(f"worker | fake | {FAKE}\n", encoding="utf-8")
     folder = settings_root / "presets"
     folder.mkdir(exist_ok=True)
-    (folder / "preset-1.txt").write_text("\n".join(f"{r} | worker | model-alpha | high" for r in roles), encoding="utf-8")
+    (folder / "preset-1.txt").write_text("\n".join(f"{r} | worker | fixture | high" for r in roles), encoding="utf-8")
 
 
 @pytest.mark.parametrize(("missing", "reason"), [
@@ -323,6 +321,7 @@ def test_follow_on_carries_preset_block(job_raw, settings_root, tmp_path, scenar
     before = snapshot(earlier)
     issue, = read(earlier, "issue_ups.json")
     assert issue["reason"] == reason and issue["kind"] == "blocked"
+    assert f"**Failure:** {reason}" in text(earlier, "ESCALATION.md").splitlines()
     preset(settings_root, roles)
     assert run_job(job_raw, next_run, follow_on=earlier) == "finished"
     manifest = read(next_run, "follow_on.json")

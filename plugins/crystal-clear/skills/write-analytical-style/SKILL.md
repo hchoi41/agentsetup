@@ -7,7 +7,7 @@ description: Write or rewrite feedback, reviews, coaching pages, and report find
 
 Feedback and findings are read by someone who has to check them and act on them. Every sentence should point to something the reader can verify in the source.
 
-Origin: a coaching review (Codeit Excel course, 2026-10) where the coach rejected sentence after sentence that said nothing checkable ("올바른 질문을 스스로 세우셨습니다", "분석의 뼈대를 갖추셨습니다", "정확히 보려고"), asking: "가급적 형용사 대신에 수치로 얘기하면 안돼? 우리 데이터분석가잖아." The pages he approved after that review are the reference for this style (see "Reference pages").
+Origin: a coaching review where the coach rejected sentences that said nothing checkable. The pages he approved after that review are the reference for this style (see "Reference pages").
 
 ## When to use
 - Writing or rewriting coaching pages, review comments, score comments, audit findings, report summaries.
@@ -86,7 +86,7 @@ Explain a term the reader may not know in plain words in the same sentence, or d
 5. **If the user rejects a phrase,** explain in one or two plain sentences what it was trying to say, then give the numbers-first rewrite. Do not defend the phrase.
 
 ## Reference pages
-Before drafting, open one page the user has already approved in this style and match its section order, bullet shape, and table columns. For Codeit coaching pages, these are the delivered pages under the user's Notion page "Coaching Excel (Codeit 코드잇)"; use the most recent one written after this skill existed. If you cannot find one, ask the user which page to follow.
+Before drafting, open one page the user has already approved in this style and match its section order, bullet shape, and table columns. For coaching pages, these are the delivered pages the user names; use the most recent one written after this skill existed. If you cannot find one, ask the user which page to follow.
 
 ## Coaching pages
 - **Requirements first, in the analysis.** Decide the requirements check before writing anything else (필수 vs 가이드라인, ○/△/× or ✅/△/❌). It decides which strengths, gaps, and coaching items you write. On the page, keep the template's section order. In the approved page the 📋 요구사항 이행 여부 section comes after 🎯 핵심 코칭 and opens with a bold 요약 (how many 필수 items need work, then 가이드라인 gaps), followed by one table per week (구분 | 항목 | 이행 | 확인 내용).

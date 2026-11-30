@@ -6,7 +6,7 @@ import re
 
 SEVERITIES = ("blocking", "major", "minor")
 REVIEW_ROLES = ("accuracy_reviewer", "cold_reviewer", "accuracy_reviewer_2", "cold_reviewer_2")
-DECISION_TYPES = ("plan_approval", "milestone", "qa_failure_handling", "finish")
+DECISION_TYPES = ("plan_approval", "milestone", "finish")
 ROLE_LETTER = {"accuracy_reviewer": "A", "accuracy_reviewer_2": "A", "cold_reviewer": "C", "cold_reviewer_2": "C"}
 DECISION_FIELDS = ("id", "by", "matter", "could_issue_up", "authority", "intent", "importance",
                    "material_uncertainty", "checks", "test_infeasible_reason", "route", "reason")
@@ -91,7 +91,6 @@ def validate_decision(d: dict) -> dict:
         if d[field] not in values:
             raise GateError(f"bad decision {field}: {d[field]!r}")
     _checks(d["checks"])
-    # Routing metadata and confirmation of a source check belong to the engine.
     return {field: d[field] for field in DECISION_FIELDS}
 
 
@@ -280,18 +279,29 @@ def validate_agreement(d: dict, *, decision_type: str) -> dict:
 
 
 def validate_qa(d: dict, *, functions: list, artifact_text: str) -> dict:
-    """QA/QC: one pass/fail per planned function; pass evidence must be a verbatim quote (whitespace-normalised)."""
-    _need(d, ["role", "results"], "qa")
-    if len(d["results"]) != len(functions):
-        raise GateError(f"qa: {len(d['results'])} results for {len(functions)} planned functions")
-    norm = lambda s: re.sub(r"\s+", " ", s).strip()
-    art = norm(artifact_text)
-    for r in d["results"]:
-        _need(r, ["id", "result", "evidence"], "qa result")
-        if r["result"] not in ("pass", "fail"):
-            raise GateError(f"qa {r['id']}: bad result")
-        if r["result"] == "pass" and (not r["evidence"] or norm(r["evidence"]) not in art):
-            raise GateError(f"qa {r['id']}: pass evidence is not a verbatim quote from the artifact")
+    """Validate one advisory reading in planned-function order."""
+    _need(d, ("role", "results"), "qa")
+    rows = d["results"]
+    if d["role"] != "qa_qc" or not isinstance(rows, list) or len(rows) != len(functions):
+        raise GateError("qa: expected one result per planned function from qa_qc")
+    artifact = " ".join((artifact_text or "").split())
+    for index, row in enumerate(rows, 1):
+        label = f"qa Q{index}"
+        _need(row, ("id", "result", "evidence"), label)
+        if row["id"] != f"Q{index}":
+            raise GateError(f"{label}: expected the planned function ID in order")
+        if row["result"] not in ("pass", "fail"):
+            raise GateError(f"{label}: bad result")
+        _text(row["evidence"], f"{label} evidence", allow_empty=True)
+        if row["result"] == "fail" or "kind" in row:
+            if row.get("kind") not in ("real", "cosmetic"):
+                raise GateError(f"{label}: kind must be real or cosmetic")
+        if row["result"] == "fail":
+            _text(row.get("note"), f"{label} note")
+        else:
+            quote = " ".join(row["evidence"].split())
+            if not quote or quote not in artifact:
+                raise GateError(f"{label}: pass evidence is not a verbatim quote from the artifact")
     return d
 
 

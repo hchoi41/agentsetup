@@ -4,7 +4,7 @@ description: Audit application and business writing for Minto pyramid order, dua
 ---
 
 ## When to use
-The user wants business or job-application writing (resume, cover letter, 경력기술서, 자소서, memo, brief) checked against three standards: Minto pyramid structure, readability for a mixed HR + hiring-team audience across industries, and numbers that carry context. Trigger phrases: "minto pass", "pyramid check", "is this exec-ready", "lead with the answer", "too much jargon", "give the numbers context", "make it strategic and parsimonious", or `/minto-pass`.
+The user wants business or job-application writing (resume, cover letter, 경력기술서, 자소서, memo, brief) checked against three standards: Minto pyramid structure, readability for a mixed HR + hiring-team audience across industries, and numbers that carry context. Trigger phrases: "minto pass", "pyramid check", "is this exec-ready", "lead with the answer", "too much jargon", "give the numbers context", "make it strategic and parsimonious", or `/crystal-clear:minto-pass` (or `/minto-pass` where the hub copy is installed).
 
 Works in any language; rewrites stay in the document's language.
 

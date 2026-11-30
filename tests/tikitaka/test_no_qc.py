@@ -55,7 +55,7 @@ def test_job_finishes_without_qc(job_raw, tmp_path, settings_root, scenario, ass
         extra_lines = {
             "preset-absent": [],
             "preset-empty": ["qa_qc | | |"],
-            "preset-commented": ["# qa_qc | aera | model-alpha | high"],
+            "preset-commented": ["# qa_qc | worker | model-alpha | high"],
         }
         write_preset(settings_root, *extra_lines[assignment])
         job_raw["preset"] = "preset-1"

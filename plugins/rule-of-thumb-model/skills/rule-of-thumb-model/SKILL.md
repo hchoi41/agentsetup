@@ -40,7 +40,8 @@ gives no number. This skill measures it:
 - Raw data: the SQL source (system, tables, filters) or a sample export (CSV) of each raw table.
 - Product: `excel`, `sheets` or `both` (default `both`: only functions that exist in both products).
   For `sheets` and `both`, use explicit sheet-and-cell references. Google Sheets cannot trace precedents and
-  dependents through named ranges, so `X-SHEETS-NAME` fails even an unused named range. Table names are allowed.
+  dependents through named ranges. `X-SHEETS-NAME` reports verified, unused query-result names as info.
+  Keep names reported as info. For a hand-made named range, replace any uses with explicit references such as `raw_sales!$A$2:$F$73` and remove the name. For a `not verified` refusal, keep the name, inspect the reported location, and check its ownership and uses before deciding. Never delete a name on that finding alone. Table names are allowed.
   An `excel` model may keep named ranges.
   - With `sheets`, a function that only Google Sheets has (for example JOIN, SPLIT or REGEXMATCH;
     `references/functions.md` lists them) cannot be calculated by Excel, so such a model cannot be verified in
@@ -1076,8 +1077,8 @@ The build PC: Windows 11, Python 3.14, openpyxl 3.1.5, Excel 16.0. Version v9 of
 - The contract gate's transcript rules (the reply typed by the user, after the latest proposal or edit of that
   table's contract) need the session transcript; a session without one (`claude -p --no-session-persistence`) lets
   `contract agree` through, and the rules are unit-tested only.
-- The finish check's notice on a stop it lets through: seen in one live `--plugin-dir` session on the v2 files
-  (Sonnet 5.5); not repeated on a later version.
+- The finish check's notice on a stop it lets through: seen in one live `--plugin-dir` session on the v2 files;
+  not repeated on a later version.
 - A refresh by hand in a workbook whose Preserve cell formatting was turned off by hand.
 - The orchestrator's own T5 test workbook and its clean twin: not run by the builder (they belong to QA).
 

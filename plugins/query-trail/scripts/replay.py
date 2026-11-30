@@ -201,7 +201,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         manifest.save(a.run_dir, m)
         sc = runctx.write_rows_csv(a.run_dir / "checks" / "replay_status.csv", COLS, rows)
         n = sum(1 for r in rows if r[1] == "true")
-        # one row in the checks table, so a replay FAIL reaches the verdict (spec 6.4; NOTES_stage2b item 6)
+        # one row in the checks table, so a replay FAIL reaches the verdict (spec 6.4)
         bigtxt = f"; not replayed locally ({BIGNUMERIC_REASON.split(':')[0]}): {', '.join(big)}" if big else ""
         runctx.upsert_checks(a.run_dir, [runctx.check_row(
             "p6_replay", "P6", "replay", "NOT_RUN" if n == 0 else ("FAIL" if failed else "PASS"),

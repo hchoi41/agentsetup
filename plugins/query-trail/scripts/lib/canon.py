@@ -50,7 +50,7 @@ _DEFAULT_SCALE = {"NUMERIC": 9, "BIGNUMERIC": 38, "BIGDECIMAL": 38, "DECIMAL": 3
 _TYPE_RE = re.compile(r"^\s*([A-Z_ ]+?)\s*(?:\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\))?\s*$", re.IGNORECASE)
 
 
-# Public type-class sets (NOTES_stage2b item 2): scripts use these, not the private names.
+# Public type-class sets: scripts use these, not the private names.
 INT_TYPES = frozenset(_INT)
 FLOAT_TYPES = frozenset(_FLOAT)
 DECIMAL_TYPES = frozenset(_DEC)

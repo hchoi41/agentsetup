@@ -102,7 +102,7 @@ Present the plan in this format:
 > - **Folder descriptions:** root, `10.INPUT` and `20.PROCESS`. Stage `30.OUTPUT/FOLDER.md` under `20.PROCESS/folder_md_awaiting_max/30.OUTPUT/` for the user.
 > - **Address index:** `20.PROCESS/{YYYYMMDD}_{artifact_prefix}_address_index_v1.xlsx` for {kind of work}. Record its path in RAM.
 > - **Data-analysis layout:** {user designated data analysis — Static and Connected, each with Sandbox and Live under `20.PROCESS/`; otherwise no new layout}
-> - **Registry:** will add entry to PROJECT_REGISTRY.json and PROJECT_INDEX.md
+> - **Registry:** will add the entry with canonical slug `{slug}` and display name `{display_name}` to PROJECT_REGISTRY.json and the corresponding row to PROJECT_INDEX.md
 > - **Initial RAM:** `12.MEMORY_RAM/{YYYYMMDD}_{artifact_prefix}_ram_v1.md`
 > - **Artifact prefix:** `{artifact_prefix}` (date-free; the artifact date comes first)
 > - **Existing artifacts:** {count if any were detected, or "none found"}
@@ -115,9 +115,12 @@ Rules:
 
 - Wait for the user's confirmation before moving to Step 1c.
 - If the user modifies the plan (renames, changes scope, adds inputs), update accordingly and re-confirm only if the change is structural. Minor wording tweaks do not need a second confirmation.
-- If the user says "auto", "just do it", "go ahead", or similar — treat that as blanket confirmation and proceed through all remaining steps without further gates.
+- Always write the full Step 1b plan in the reply before Step 1c, including the **Registry:** line with the proposed canonical slug and display name.
+- If the user says "auto", "just do it", "go ahead", or similar and the instruction covers the confirmation gates, treat that as blanket confirmation. Skip only the wait. After showing the plan, proceed through all remaining steps without further gates.
+- If "go ahead" applies only to starting the task, show the plan and wait for the user to confirm it before Step 1c.
 - The ceremony itself is the plan — no separate planning step is needed when starting a project.
 ### Step 1c: Draft Acceptance Criteria
+Before any action in this step, the Step 1b plan, with its Registry line naming the slug and display name, must already be in your reply. If it is not, write it now, then continue.
 
 Before building infrastructure, establish the acceptance criteria — the grading rubric this project's deliverables will be checked against at completion. This document is created collaboratively and stored in the project's `10.INPUT/` — it is the brief the work starts from.
 
@@ -146,7 +149,7 @@ Each criterion should be a concrete, checkable statement — not vague aspiratio
 Save the acceptance criteria as (Step 3 creates the folder — write the file then if it does not exist yet):
 `01.PROJECT/{folder_name}/10.INPUT/{YYYYMMDD}_{artifact_prefix}_acceptance_criteria_v1.md`
 
-In the updated project layout, agents may create and edit files and subfolders in `01.PROJECT/{folder_name}/10.INPUT/`. Deleting an input file or folder requires Max's explicit permission. Preserve source provenance and prior versions when revising evidence. Write the acceptance criteria after their content has been agreed; this agreement is about the criteria, not an exception to a read-only input role. This permission does not change operation-input access or authorize writes in an unmigrated workspace.
+In the updated project layout, agents may create and edit files and subfolders in `01.PROJECT/{folder_name}/10.INPUT/`. Deleting an input file or folder requires the user's explicit permission. Preserve source provenance and prior versions when revising evidence. Write the acceptance criteria after their content has been agreed; this agreement is about the criteria, not an exception to a read-only input role. This permission does not change operation-input access or authorize writes in an unmigrated workspace.
 
 Format:
 
@@ -195,6 +198,8 @@ For every new root, even for one session, run `python "<scripts>/build_address_i
 
 Only for user-designated data analysis, run `python "<scripts>/check_folder_policy.py" data-layout "<root>/20.PROCESS"`. This creates `Static/Sandbox`, `Static/Live`, `Connected/Sandbox` and `Connected/Live` with descriptions in both parents and all four children. Static holds saved extracts and Connected uses live connections. Sandbox holds trials and Live holds only actual output. If the checker is unavailable, create the designated layout and write its descriptions by hand. Exclude files created in this step from Step 4's count of pre-existing artifacts.
 
+For every new root, whether or not the work is data analysis, run `python "<scripts>/check_folder_policy.py" scan` from the workspace root with no path argument. The scan checks every project and operation root. For each `missing_description` or `empty_description` finding on the root being created or formalized, fill in or stage the description as directed above, then run the scan again. A staged `30.OUTPUT` description is complete for the session. Report its staged file path and mark its destination as `awaiting the user`. Never write into `30.OUTPUT` to clear a finding. Report every other finding on the current root and every finding on another root with the affected path and remaining step. Leave other roots unchanged. Report any finding that persists on the rescan the same way. If the checker is unavailable, tell the user the scan did not run and continue to Step 4.
+
 ### Step 4: Scan for Existing Artifacts
 
 Scan `01.PROJECT/{folder_name}/20.PROCESS/` for any files already present. This commonly happens when the user has been working before formalizing the project.
@@ -213,7 +218,7 @@ This catalog goes into the initial RAM (Step 6).
 
 ### Step 5: Register the Project
 
-Both writes below target `00.ABOUT`, which is normally read-only. CLAUDE.md grants a standing exception for PROJECT_INDEX.md. For PROJECT_REGISTRY.json, **this skill's invocation constitutes the user's standing authorization** — the user approved this write pattern by installing the skill. No additional confirmation is needed.
+Both writes below target `00.ABOUT`, which is normally read-only. CLAUDE.md grants a standing exception for PROJECT_INDEX.md. The Step 1b plan lists the entry to add to `PROJECT_REGISTRY.json`. The user's confirmation of that plan approves adding that one entry. If the user did not confirm the plan, do not write to the registry.
 **PROJECT_INDEX.md** (in `00.ABOUT`):
 
 Add a new row, one cell per column of the table's own header:
@@ -238,6 +243,8 @@ Add a new entry to the `projects` array:
   "title_keywords": ["{keyword1}", "{keyword2}"]
 }
 ```
+
+After writing `00.ABOUT/PROJECT_REGISTRY.json`, read it back with the Read tool and verify the new entry in the `projects` array. Do not run `python -c` or any other command on the registry file.
 
 If PROJECT_REGISTRY.json doesn't exist, note this to the user but do not create it from scratch — registry creation is a curated action per CLAUDE.md. The project can still function without a registry entry; it just won't be available for automated identity resolution.
 

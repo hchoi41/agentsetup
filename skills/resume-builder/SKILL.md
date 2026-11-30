@@ -71,11 +71,7 @@ If no JD is present and the source is not specified, ask where it is (INPUT fold
 
 Trigger: the user mentions Notion in connection with the JD. Run these steps in order.
 
-**B1 — Search Notion.** Search the user's Notion workspace for the target role's JD and its surrounding context. Search these three databases by name first — they are the user's canonical job-application system:
-
-- **2026-06 Job Application KPI Tracker**
-- **Job Application Tracker**
-- **Job Description Analysis**
+**B1 — Search Notion.** Search the user's Notion workspace for the target role's JD and its surrounding context. Search the user's job-application databases first, by the names the user gives (ask if unknown).
 
 Then run additional free-text Notion searches to catch anything outside those databases — by company name, role title, requisition ID, and any identifier the user supplied. Use `notion-search` for discovery, `notion-query-data-sources` to filter within a named database, and `notion-fetch` to pull full page content. Only use page IDs returned by search — never invent them. If several entries match, list them and confirm the right one with the user before extracting.
 
@@ -536,11 +532,11 @@ When the deliverable includes DOCX/PDF renders with page targets (e.g., KR 3p / 
 2. **Deterministic in-session checks only** (`D0`): `python scripts/qa_pdf_check.py <file.pdf> --pages N` (page count + text-layer/ATS probe), or a pypdf/pdfinfo one-liner where the script is absent.
 3. **Visual QA** (clipping, overflow, table drift, fonts): one-off render with the user present → the user's 10-second eyeball (default). Batch or unattended → a subagent using a smaller, faster model from your preset, single pass over the render, returning STATUS + pinpointed issues only; page images never enter the main context; 2-round cap, then hand to the user.
 
-Canonical rationale: fleet hub `14.LESSONS_LEARNED/lesson_visual-qa-task-routing_20260723_v1.md`; governance "Rendered-Output QA Protocol" (v2.1).
+Canonical rationale: governance "Rendered-Output QA Protocol".
 
 ## Edge Cases
 
-- **JD source is Notion**: Run Phase 0 Case B — search the three named databases (2026-06 Job Application KPI Tracker, Job Application Tracker, Job Description Analysis) plus free-text Notion search, confirm the entry if several match, carbon-copy the JD and context into the project's `20.PROCESS` folder via `/start-project`, then start Phase 1 from the local copy.
+- **JD source is Notion**: Run Phase 0 Case B — search the user's job-application databases plus free-text Notion search, confirm the entry if several match, carbon-copy the JD and context into the project's `20.PROCESS` folder via `/start-project`, then start Phase 1 from the local copy.
 - **JD not found in Notion**: If the search returns no clear match, show the user what you found and ask them to point to the exact Notion page or paste the JD — do not proceed on a guess.
 - **User has no existing resume**: Start Phase 1 as usual, then Phase 2 as a full career interview, then build from scratch.
 - **User only wants Phase 3**: Skip the interview, go straight to red-team. But still build a JD frame first (Phase 1) — the red-team needs the frame to evaluate relevance. Flag any gaps that Phase 2 could have filled.
@@ -552,10 +548,3 @@ Canonical rationale: fleet hub `14.LESSONS_LEARNED/lesson_visual-qa-task-routing
 - **Career pivot**: Pay extra attention to transferability framing in Phase 2. The bridge is likely through judgment and meta-skills, not direct technical overlap — which makes the Bridge-Claim Triad load-bearing.
 - **User gets frustrated during interview**: They may feel like you're questioning their qualifications. Reaffirm: "I'm not doubting your fit — I'm trying to find the best way to show it on paper."
 
-## Source Notes
-
-2026-07-15 update: the Window & Coverage Triage, 3-yr posting-history axis, 우대 coverage rule (~35%), adjacency map, Evidence Inventory Probes, evidence hierarchy (정량→정성→깨달음), 상황/역할 minimization, KR 자소서 Assembly (40/40/20 rubric + 지원동기 template), and window-bounded iteration were folded in from `14.LESSONS_LEARNED/lesson_recruit-trend-2026-{research-strategy,application-prep,interview-prep}_20260715_v1.md` (강민혁, 2026 강남구 행복 일자리 박람회 deck) and `lesson_posting-closed-during-prep_20260714_v1.md`.
-
-2026-07-23 update: Rendering & QA Discipline added per `lesson_visual-qa-task-routing_20260723_v1.md` — no model-side PDF inspection; deterministic checks + routed visual QA.
-
-2026-07-27 update: Principle 0 (the In-Seat Test / destiny narrative), Phase 1 Step 1b (Company-State Research layer), the In-Seat Read-Through, and two edge cases added per Max's directive during the 삼표산업 전략기획 application (`apply_sampyo_strategic_planning`). Founding example: web verification of a foreign-president hire and a developer-transformation pivot re-read the posting's "영어가능자" requirement as a specific organizational need, not a generic language filter.

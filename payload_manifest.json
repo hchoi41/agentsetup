@@ -109,7 +109,7 @@
       "mode": "tree"
     },
     {
-      "src": "AGENTS_SETUP/00.ABOUT/PROJECT_GOVERNANCE.md",
+      "src": "STAGED/governance_PROJECT_GOVERNANCE.md",
       "dest": "governance/PROJECT_GOVERNANCE.md",
       "mode": "file"
     },
@@ -206,6 +206,56 @@
     {
       "src": "AGENTS_SETUP/agent-setup/skills/setup-agents",
       "dest": "skills/setup-agents",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/agent-setup/skills/agentsetup-sync",
+      "dest": "skills/agentsetup-sync",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/session-handoff",
+      "dest": "skills/session-handoff",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/session-resume",
+      "dest": "skills/session-resume",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/in-sync/skills/session-wrap-up",
+      "dest": "skills/session-wrap-up",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/crystal-clear/skills/declutter-nested-list-flowy",
+      "dest": "skills/declutter-nested-list-flowy",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/crystal-clear/skills/minto-pass",
+      "dest": "skills/minto-pass",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/crystal-clear/skills/tidy-lists",
+      "dest": "skills/tidy-lists",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/crystal-clear/skills/write-analytical-style",
+      "dest": "skills/write-analytical-style",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/crystal-clear/skills/keep-it-simple-stupid",
+      "dest": "skills/keep-it-simple-stupid",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/crystal-clear/skills/kiss",
+      "dest": "skills/kiss",
       "mode": "tree"
     },
     {
@@ -366,6 +416,16 @@
     {
       "src": "AGENTS_SETUP/workworkwork/scripts/build_address_index.py",
       "dest": "scripts/build_address_index.py",
+      "mode": "file"
+    },
+    {
+      "src": "STAGED/skill_aliases.json",
+      "dest": "scripts/skill_aliases.json",
+      "mode": "file"
+    },
+    {
+      "src": "STAGED/legacy_skill_hashes.json",
+      "dest": "scripts/legacy_skill_hashes.json",
       "mode": "file"
     },
     {

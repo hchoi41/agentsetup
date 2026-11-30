@@ -69,6 +69,11 @@ def test_strict_schemas_and_context():
     for count in (0, 1, 37):
         results = schemas.qa(count)["properties"]["results"]
         assert results["minItems"] == results["maxItems"] == count
+        plain, classified = results["items"]["anyOf"]
+        assert plain["properties"]["result"]["const"] == "pass" and "kind" not in plain["properties"]
+        assert set(classified["properties"]["result"]["enum"]) == {"pass", "fail"}
+        assert set(classified["properties"]["kind"]["enum"]) == {"real", "cosmetic"}
+        assert "kind" in classified["required"]
 
 
 def test_vendor_flags_and_windows_sandbox(tmp_path, monkeypatch):
@@ -95,7 +100,6 @@ def test_vendor_flags_and_windows_sandbox(tmp_path, monkeypatch):
 
 
 def test_largest_claude_schema_fits_windows_command_line(tmp_path, monkeypatch):
-    # The Claude output filename is local to the adapter. Exercise a long path actually on argv.
     exe = "C:\\Program Files\\" + "long installation folder\\" * 12 + "claude.exe"
     monkeypatch.setattr(preflight, "resolve_application", lambda _: exe)
     judge = Role("judge", "jdg", "claude", "fixture", "high")
@@ -207,12 +211,19 @@ def test_tool_flags_and_job_relative_paths(job_raw, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("bad", [
-    ["Agent"], ["Workflow"], ["TodoWrite"], ["Bash"], ["Write"], ["Read", "Edit"], ["--tools"], "Read", [None],
+    ["TodoWrite"], ["Bash"], ["PowerShell"], ["Write"], ["Read", "Edit"], ["NotebookEdit"], ["--tools"], "Read", [None],
 ])
 @pytest.mark.parametrize("ultracode", [False, True])
 def test_refuse_unlisted_tools(bad, ultracode, tmp_path):
-    r = Role("accuracy_reviewer", "acc", "claude", extra={"tools": bad, "ultracode": ultracode})
+    r = Role("accuracy_reviewer", "acc", "claude", "fixture", "medium", extra={"tools": bad, "ultracode": ultracode})
     with pytest.raises(preflight.PreflightError, match="tool"):
+        seats.build_argv(r, tmp_path / "out.md")
+
+
+@pytest.mark.parametrize("tool", ["Agent", "Workflow"])
+def test_ordinary_tool_seat_refuses_delegation(tool, tmp_path):
+    r = Role("accuracy_reviewer", "acc", "claude", "fixture", "medium", extra={"tools": ["Read", tool]})
+    with pytest.raises(preflight.PreflightError, match=f"tool {tool!r} is outside"):
         seats.build_argv(r, tmp_path / "out.md")
 
 
@@ -223,22 +234,82 @@ def test_tool_roles_restricted(name, extra, tmp_path):
         seats.build_argv(Role(name, "seat", "claude", extra=extra), tmp_path / "out.md")
 
 
-def test_ultracode_default_and_explicit_tools(monkeypatch, tmp_path):
+def _assert_tool_flags(argv, expected):
+    assert "--effort" not in argv
+    for flag in ("--allowedTools", "--tools"):
+        start = argv.index(flag) + 1
+        assert argv[start:start + len(expected)] == expected
+        assert argv[start + len(expected)].startswith("--")
+
+
+@pytest.mark.parametrize("name", ["accuracy_reviewer", "cold_reviewer", "accuracy_reviewer_n2", "cold_reviewer_n3",
+                                  "accuracy_reviewer_2", "cold_reviewer_2"])
+def test_ultracode_reviewer_default_and_explicit_tools(monkeypatch, tmp_path, name):
     monkeypatch.setattr(preflight, "resolve_application", lambda name: name)
     for options, expected in (
-        ({}, ["Read", "Glob", "Grep"]),
+        ({}, ["Read", "Glob", "Grep", "Agent", "Workflow"]),
+        ({"tools": ["Read", "Agent", "Workflow"]}, ["Read", "Agent", "Workflow"]),
         ({"tools": ["Grep"]}, ["Grep"]),
         ({"tools": []}, [""]),
     ):
-        r = Role("source_checker", "src", "claude", "fixture", "high", extra={"ultracode": True, **options})
-        argv = seats.build_argv(r, tmp_path / "out.md")
-        assert "--effort" not in argv
-        for flag in ("--allowedTools", "--tools"):
-            start = argv.index(flag) + 1
-            assert argv[start:start + len(expected)] == expected
-            assert argv[start + len(expected)].startswith("--")
+        r = Role(name, "reader", "claude", "fixture", "high", extra={"ultracode": True, **options})
+        _assert_tool_flags(seats.build_argv(r, tmp_path / "out.md"), expected)
     with pytest.raises(preflight.PreflightError):
-        seats.build_argv(Role("accuracy_reviewer", "acc", "codex", extra={"ultracode": True}), tmp_path / "out.md")
+        seats.build_argv(Role(name, "reader", "codex", extra={"ultracode": True}), tmp_path / "out.md")
+
+
+def test_ultracode_source_checker_default_and_explicit_tools(monkeypatch, tmp_path):
+    monkeypatch.setattr(preflight, "resolve_application", lambda name: name)
+    for options, expected in (({}, ["Read", "Glob", "Grep"]), ({"tools": ["Grep"]}, ["Grep"]), ({"tools": []}, [""])):
+        r = Role("source_checker", "reader", "claude", "fixture", extra={"ultracode": True, **options})
+        _assert_tool_flags(seats.build_argv(r, tmp_path / "out.md"), expected)
+    with pytest.raises(preflight.PreflightError):
+        seats.build_argv(Role("source_checker", "reader", "codex", extra={"ultracode": True}), tmp_path / "out.md")
+
+
+@pytest.mark.parametrize("tool", ["Agent", "Workflow"])
+def test_ultracode_source_checker_refuses_delegation(tool, tmp_path):
+    r = Role("source_checker", "reader", "claude", "fixture", extra={"ultracode": True, "tools": [tool]})
+    with pytest.raises(preflight.PreflightError, match=f"tool {tool!r} is outside"):
+        seats.build_argv(r, tmp_path / "out.md")
+
+
+@pytest.mark.parametrize(("name", "options", "expected", "multi"), [
+    ("accuracy_reviewer", {}, ["Read", "Glob", "Grep", "Agent", "Workflow"], True),
+    ("accuracy_reviewer", {"read_dirs": ["granted material"]}, ["Read", "Glob", "Grep", "Agent", "Workflow"], True),
+    ("accuracy_reviewer", {"tools": ["Grep"]}, ["Grep"], False),
+    ("accuracy_reviewer", {"tools": []}, [""], False),
+    ("accuracy_reviewer", {"tools": ["Agent"]}, ["Agent"], False),
+    ("source_checker", {}, ["Read", "Glob", "Grep"], False),
+])
+def test_ultracode_prompt_matches_argv(name, options, expected, multi, tmp_path, monkeypatch):
+    monkeypatch.setattr(preflight, "resolve_application", lambda name: name)
+    prefix = tmp_path / "seat"
+    if "read_dirs" in options:
+        folder = tmp_path / options["read_dirs"][0]
+        folder.mkdir()
+        options = {**options, "read_dirs": [str(folder)]}
+    r = Role(name, "reader", "claude", "fixture", extra={"ultracode": True, **options})
+
+    def capture(argv, **kwargs):
+        _assert_tool_flags(argv, expected)
+        assert read(prefix.with_suffix(".argv.json")) == argv
+        actual = kwargs["input"]
+        assert prefix.with_suffix(".prompt.md").read_text(encoding="utf-8") == actual
+        if multi:
+            assert actual == prompts.ULTRACODE_PREFIX + "check"
+            assert "Use the Workflow tool" in actual and "this seat's own model" in actual
+            assert "Omit the model argument" in actual and "no agent type with its own model" in actual
+            if "read_dirs" in options:
+                assert "Agents may also read any directory granted to this seat with Read, Glob and Grep." in actual
+                assert argv[argv.index("--add-dir") + 1:] == [str(folder.resolve())]
+        else:
+            assert actual == prompts.ULTRACODE_DIRECT_PREFIX + "check"
+            assert "Conduct the review directly" in actual and "Workflow" not in actual
+        return SimpleNamespace(returncode=0, stdout='{"result":"ok"}', stderr="")
+
+    monkeypatch.setattr(seats.subprocess, "run", capture)
+    assert seats.run_seat(r, "check", out_prefix=prefix, env={}).returncode == 0
 
 
 def test_source_checker_needs_a_way_to_check(job_raw):
@@ -248,9 +319,10 @@ def test_source_checker_needs_a_way_to_check(job_raw):
     assert validate_job(job_raw).can_check_sources
 
 
-def test_non_boolean_switch_rejected(job_raw):
-    with pytest.raises(ConfigError, match="structured_output"):
-        validate_job({**job_raw, "structured_output": "false"})
+@pytest.mark.parametrize("key", ["structured_output", "qa_fix"])
+def test_non_boolean_switch_rejected(job_raw, key):
+    with pytest.raises(ConfigError, match=key):
+        validate_job({**job_raw, key: "false"})
 
 
 @pytest.mark.parametrize("switch", ["default", True, False])
@@ -259,6 +331,7 @@ def test_engine_records_schema_for_each_call_kind(job_raw, tmp_path, scenario, s
         job_raw.pop("structured_output", None)
     else:
         job_raw["structured_output"] = switch
+    job_raw["qa_fix"] = True
     job_raw["roles"]["source_checker"] = role("src", tools=["Read"])
     job_raw["roles"]["researcher"] = role("research")
     job_raw["roles"]["editor"] = role("edit", stage="review")
@@ -289,11 +362,9 @@ def test_engine_records_schema_for_each_call_kind(job_raw, tmp_path, scenario, s
         "m1_r1_judge_0_jdg": "verdict",
         "agree_milestone_m1_0_jdg": "agreement",
         "qa_0_qa": "qa",
-        "agree_qa_failure_handling_0_jdg": "agreement",
         "qafix_r1_build_bld": None,
         "qafix_r1_accuracy_reviewer_0_acc": "review",
         "qafix_acceptance_jdg": "qa_fix_acceptance",
-        "qa_rerun_0_qa": "qa",
         "agree_finish_0_jdg": "agreement",
         "audit_aud": None,
     }
@@ -363,7 +434,8 @@ def test_third_tool_reviewer_retries_logs_and_reaches_judge(job_raw, tmp_path, s
         }
         assert read(prefix.with_suffix(".argv.json")) == {"argv": metadata["argv"], "schema": "review"}
         assert tool_lines[attempt].endswith(
-            f'tool seat third {tag}: turns 5, models ["primary", "assistant"], ultracode unconfirmed')
+            f'tool seat third {tag}: turns 5, models ["primary", "assistant"], '
+            'final turn origin task-notification, ultracode unconfirmed')
     judge = (run / "calls/m1_r1_judge_0_jdg.prompt.md").read_text(encoding="utf-8")
     section = judge.split("===== REVIEWS (gate-validated) =====\n", 1)[1].lstrip()
     delivered = json.JSONDecoder().raw_decode(section)[0]
@@ -372,6 +444,48 @@ def test_third_tool_reviewer_retries_logs_and_reaches_judge(job_raw, tmp_path, s
     assert third == reply == read(run / f"reviews/m1_r1_{name}_third.json")
     assert third["issues"][0]["id"] == "A-third-1"
     assert "unstructured fallback" not in section
+
+
+@pytest.mark.parametrize(("tools", "counts", "status"), [
+    (["Agent"], {"primary": 17, "secondary": 3}, "escalated"),
+    (["Workflow"], {"primary": 17, "secondary": 0}, "finished"),
+    (["Workflow"], {}, "finished"),
+    (["Read", "Glob", "Grep"], {"primary": 17, "secondary": 3}, "finished"),
+])
+def test_delegating_review_checks_output_models(job_raw, tmp_path, monkeypatch, scenario, tools, counts, status):
+    name = "accuracy_reviewer"
+    job_raw["structured_output"] = True
+    job_raw["roles"][name] = {"seat": "acc", "cli": "claude", "model": "primary", "ultracode": True, "tools": tools}
+    reply = {**review_reply(), "issues": [], "verdict": "approve"}
+    usage = {model: {"outputTokens": n} for model, n in counts.items()}
+    envelope = {"structured_output": reply, "modelUsage": usage}
+    script = tmp_path / "review.py"
+    script.write_text("import sys\nsys.stdin.read()\nprint(" + repr(json.dumps(envelope)) + ")\n", encoding="utf-8")
+    build_argv = seats.build_argv
+
+    def scripted_argv(assignment, out, schema=None):
+        if assignment.cli == "claude":
+            return [sys.executable, "-I", str(script)]
+        return build_argv(assignment, out, schema=schema)
+
+    monkeypatch.setattr(seats, "build_argv", scripted_argv)
+    scenario(review_rounds_with_issue=0)
+    run = tmp_path / "run"
+    assert Engine(validate_job(job_raw), run, check_tools=False).run() == status
+    logs = sorted((run / "calls").glob(f"m1_r1_{name}_*_acc.seatlog.json"))
+    assert len(logs) == (3 if status == "escalated" else 1)
+    assert all(read(path)["modelUsage"] == usage for path in logs)
+    process = (run / "process.md").read_text(encoding="utf-8")
+    if status == "escalated":
+        for attempt in (1, 2, 3):
+            assert (f"gate REJECT review {name}/acc attempt {attempt}: "
+                    "output from models ['primary', 'secondary']; one assigned model expected") in process
+        assert "incomplete review set" in process
+        assert not list((run / "calls").glob("m1_r1_judge_*"))
+    else:
+        assert f"gate PASS review {name}/acc" in process
+        assert read(run / f"reviews/m1_r1_{name}_acc.json") == reply
+        assert ("models not reported" in process) == (not counts)
 
 
 def test_timeout_still_records_tool_call(tmp_path, monkeypatch):

@@ -22,18 +22,15 @@
   .\Publish-AgentSetup.ps1 -Message "feat(skills): add doc-wash-nonfiction"
 
 .NOTES
-  Status: live-validated (QA rounds 1-3 + inaugural publish, 2026-08-22). Run -DryRun first. Author: Claude, 2026-08-18.
-  2026-08-20: Added step 0.5 WIPE-TARGET GUARD (runs before clone/pull) after the deletion incident — the destructive
-  mirror step now hard-stops if $RepoRoot is (or is inside) the OneDrive source, any hub,
-  or any OneDrive path, or lacks a .git working copy. Guard added by Claude (Cowork), Max-approved.
-  2026-08-20b (post-QA-5c): pull replaced by exit-checked fetch + reset --hard origin/main (the
-  mirror is disposable, local changes there are discarded by design); -DryRun is now fully
-  offline and scans the PAYLOAD SOURCES instead of the stale mirror; guard additionally verifies
-  the mirror's origin URL; path:hub is exempted for the four self-describing tooling files
-  (secrets/PII/path:user remain universal); $AgentsSetup default derives from $env:OneDrive.
-  2026-08-22 (v1.3): step 1.5 DRIFT CHECK - if origin/main moved past the last SHA this pipeline
-  pushed (publish_state.json), a publish would clobber foreign commits (merged PRs); the run
-  stops unless -AcceptRemote is passed after human review. State recorded after every push.
+  Run -DryRun first. Step 0.5 (wipe-target guard) stops if an existing $RepoRoot is inside OneDrive,
+  is not a .git working copy, or has an origin URL other than the expected one (a missing $RepoRoot
+  is cloned; a .git without an origin passes). It cannot tell a disposable mirror from another
+  checkout of the same repository: the caller must point $RepoRoot at a mirror whose local changes may
+  be discarded. -DryRun is offline and scans
+  the payload sources. Step 1.5 (drift check) stops if origin/main moved past the last SHA this
+  pipeline pushed (publish_state.json), unless -AcceptRemote is passed after human review.
+  Each real run discards local changes in the mirror (fetch, then reset --hard origin/main). The guard
+  also refuses a RepoRoot that is, or is inside, the OneDrive source, any hub or any OneDrive path.
 #>
 [CmdletBinding()]
 param(
@@ -74,9 +71,8 @@ $name = git config --global user.name; $mail = git config --global user.email
 if (-not $name -or -not $mail) { throw 'git identity not set (git config --global user.name / user.email)' }
 Say "  identity      $name <$mail>"
 
-# ------------------------------------------------------- 0.5 WIPE-TARGET GUARD (2026-08-20)
-# Incident 2026-08-20: ~20 tracked files vanished from the OneDrive source while the publish
-# pipeline was in play (restored via git). Step 2 below deletes EVERYTHING except .git under
+# ------------------------------------------------------- 0.5 WIPE-TARGET GUARD
+# Step 2 below deletes EVERYTHING except .git under
 # $RepoRoot, so this gate HARD-STOPS unless $RepoRoot is the intended disposable mirror
 # OUTSIDE OneDrive. It runs BEFORE step 1 so even clone/pull never touches a wrong target,
 # and it replaces the old warn-only check, which did not stop anything.

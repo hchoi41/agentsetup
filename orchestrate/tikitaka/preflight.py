@@ -1,4 +1,4 @@
-"""Tool-setup guards (criteria v3 §4).
+"""Tool-setup guards (see the engine manual, "What a run does", preflight).
 
 Codex seats have an explicit sandbox. Each call gets a new process. The job supplies any
 login checks it needs. Prompts go on stdin. The CLI executable, argv length, run lock and

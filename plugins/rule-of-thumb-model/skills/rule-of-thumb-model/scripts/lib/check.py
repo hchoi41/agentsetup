@@ -996,6 +996,83 @@ _DOC_REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationsh
 _LOCATION_RE = re.compile(r'(?:^|;)\s*Location\s*=\s*(?:"((?:[^"]|"")*)"|([^;]*))', re.IGNORECASE)
 
 
+class _QueryPartError(ValueError):
+    def __init__(self, part, detail):
+        self.part = part
+        super().__init__(str(detail))
+
+
+def _query_nodes(z, part, root_tag=None, *, retain=()):
+    """Yield the live ancestor stack at each end event, then release the subtree.
+
+    A caller building a small evidence tree can retain specific root-relative
+    paths. Ordinary worksheet, table and chart scans retain no finished nodes.
+    """
+    import xml.etree.ElementTree as ET
+
+    stack = []
+    try:
+        with z.open(part) as source:
+            for event, node in ET.iterparse(source, events=("start", "end")):
+                if event == "start":
+                    if not stack and root_tag is not None and node.tag != root_tag:
+                        raise ValueError(f"expected root {root_tag}")
+                    stack.append(node)
+                    continue
+                yield stack
+                if len(stack) > 1:
+                    keep = retain and (
+                        (len(stack) == 2 and "*" in retain)
+                        or tuple(el.tag for el in stack[1:]) in retain
+                    )
+                    if not keep:
+                        stack[-2].remove(node)
+                        node.clear()
+                stack.pop()
+    except Exception as exc:
+        raise _QueryPartError(part, exc) from exc
+
+
+def _query_tree(z, part, root_tag, retain=()):
+    for stack in _query_nodes(z, part, root_tag, retain=retain):
+        if len(stack) == 1:
+            root = stack[0]
+    return root
+
+
+def _verified_table_links(z, names, worksheets, owners):
+    """Index declarations, including declarations on unlisted worksheet parts."""
+    from collections import Counter
+
+    table_type = _DOC_REL_NS[1:-1] + "/table"
+    result = {}
+    for part in sorted(worksheets):
+        rels = _part_rels(z, names, part, verify=True)
+        ids = Counter()
+        declared = []
+        for stack in _query_nodes(z, part, _MAIN_NS + "worksheet"):
+            node = stack[-1]
+            if node.tag == _MAIN_NS + "tablePart":
+                rid = node.get(_DOC_REL_NS + "id")
+                ids[rid] += 1
+                if len(stack) == 3 and stack[1].tag == _MAIN_NS + "tableParts":
+                    declared.append(rid)
+
+        links = []
+        for rid in declared:
+            typ, target = rels.get(rid, ("", ""))
+            if not rid or ids[rid] != 1 or typ != table_type:
+                raise _QueryPartError(part, f"invalid or ambiguous tablePart {rid!r}")
+            if target not in names:
+                raise _QueryPartError(target, f"table declared by {part} is missing")
+            if target in owners:
+                raise _QueryPartError(target, f"multiple table declarations in {owners[target]} and {part}")
+            owners[target] = part
+            links.append((typ, target))
+        result[part] = links
+    return result
+
+
 def _part_rels(z: Any, names: set[str], part: str, *, verify: bool = False) -> dict[str, tuple[str, str]]:
     """Relationship id -> (type, target part) of one package part (internal targets only)."""
     import posixpath
@@ -1006,13 +1083,14 @@ def _part_rels(z: Any, names: set[str], part: str, *, verify: bool = False) -> d
         return {}
     out: dict[str, tuple[str, str]] = {}
     try:
-        root = ET.fromstring(z.read(rels))
+        root = (_query_tree(z, rels, _PKG_REL + "s", {"*"}) if verify
+                else ET.fromstring(z.read(rels)))
     except (ET.ParseError, KeyError, OSError):
         if verify:
             raise
         return {}
     if verify and (root.tag != _PKG_REL + "s" or any(child.tag != _PKG_REL for child in root)):
-        raise ValueError(f"invalid relationships in {rels}")
+        raise _QueryPartError(rels, "invalid relationships")
     seen = set()
     for rel in root.iter(_PKG_REL):
         rid = rel.get("Id") or ""
@@ -1021,7 +1099,7 @@ def _part_rels(z: Any, names: set[str], part: str, *, verify: bool = False) -> d
         mode = rel.get("TargetMode", "Internal")
         if verify:
             if not rid or rid in seen or not typ or not target or mode not in {"Internal", "External"}:
-                raise ValueError(f"invalid or duplicate relationship in {rels}")
+                raise _QueryPartError(rels, "invalid or duplicate relationship")
             seen.add(rid)
         if mode == "External" or not target:
             continue
@@ -1030,12 +1108,12 @@ def _part_rels(z: Any, names: set[str], part: str, *, verify: bool = False) -> d
             path = posixpath.normpath(path)
             if (path in {".", ".."} or path.startswith("../") or target.startswith("//")
                     or "\\" in target or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target)):
-                raise ValueError(f"invalid internal target in {rels}")
+                raise _QueryPartError(rels, "invalid internal target")
         out[rid] = (typ, path)
     return out
 
 
-def _query_sheets(z: Any, *, verify: bool):
+def _query_sheets(z: Any, *, verify: bool, worksheet_parts=None, table_owners=None):
     """Yield (sheet name, sheet part, table records) in workbook and relationship order."""
     import xml.etree.ElementTree as ET
 
@@ -1044,6 +1122,13 @@ def _query_sheets(z: Any, *, verify: bool):
         raise ValueError("duplicate package part")
 
     def read(part: str, element: str):
+        if verify:
+            paths = {
+                "workbook": (("sheets",), ("sheets", "sheet")),
+                "connections": (("connection",), ("connection", "dbPr")),
+            }
+            keep = {tuple(_MAIN_NS + tag for tag in path) for path in paths.get(element, ())}
+            return _query_tree(z, part, _MAIN_NS + element, keep)
         try:
             root = ET.fromstring(z.read(part))
         except (ET.ParseError, KeyError, OSError):
@@ -1062,7 +1147,7 @@ def _query_sheets(z: Any, *, verify: bool):
     def connection_key(value: str) -> str:
         if verify and value:
             if not re.fullmatch(r"[0-9]+", value) or int(value) > 4294967295:
-                raise ValueError("invalid connection id")
+                raise _QueryPartError(connection_part_being_read, "invalid connection id")
             return str(int(value))
         return value
 
@@ -1073,17 +1158,18 @@ def _query_sheets(z: Any, *, verify: bool):
     book_rels = _part_rels(z, names, book_part, verify=verify)
     conn_parts = [part for typ, part in book_rels.values() if related(typ, "connections")]
     if verify and len(conn_parts) > 1:
-        raise ValueError("multiple workbook connections parts")
+        raise _QueryPartError("xl/_rels/workbook.xml.rels", "multiple workbook connections parts")
     conn_part = next(iter(conn_parts), "" if verify else "xl/connections.xml")
     connections: dict[str, str | None] = {}
     if conn_part:
+        connection_part_being_read = conn_part
         root = read(conn_part, "connections")
         if root is not None:
             entries = root.findall(_MAIN_NS + "connection") if verify else root.iter(_MAIN_NS + "connection")
             for c in entries:
                 key = connection_key(c.get("id") or "")
                 if verify and (not key or key in connections):
-                    raise ValueError("missing or duplicate workbook connection id")
+                    raise _QueryPartError(conn_part, "missing or duplicate workbook connection id")
                 db = c.find(f"{_MAIN_NS}dbPr")
                 m = _LOCATION_RE.search((db.get("connection") or "") if db is not None else "")
                 if m:
@@ -1095,6 +1181,19 @@ def _query_sheets(z: Any, *, verify: bool):
     sheets = book.findall(f"{_MAIN_NS}sheets/{_MAIN_NS}sheet") if verify else book.iter(_MAIN_NS + "sheet")
     seen_sheets = set()
     seen_parts = set()
+    if verify:
+        if worksheet_parts is None:
+            worksheet_parts = {p for p in names if re.fullmatch(r"xl/worksheets/[^/]+\.xml", p)}
+            ct = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+            for stack in _query_nodes(z, "[Content_Types].xml", ct + "Types"):
+                node = stack[-1]
+                if (node.tag == ct + "Override" and node.get("ContentType")
+                        == "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"):
+                    worksheet_parts.add(node.attrib["PartName"].lstrip("/"))
+        worksheet_parts = set(worksheet_parts)
+        worksheet_parts.update(p for typ, p in book_rels.values() if related(typ, "worksheet"))
+        verified_links = _verified_table_links(z, names, worksheet_parts,
+                                               {} if table_owners is None else table_owners)
     for sheet in sheets:
         sheet_name = sheet.get("name") or ""
         rid = sheet.get(f"{_DOC_REL_NS}id") or ""
@@ -1102,7 +1201,7 @@ def _query_sheets(z: Any, *, verify: bool):
         if verify:
             if (not sheet_name or sheet_name.casefold() in seen_sheets or sheet_part not in names
                     or sheet_part in seen_parts):
-                raise ValueError("missing or ambiguous sheet")
+                raise _QueryPartError(sheet_part or book_part, "missing or ambiguous sheet")
             seen_sheets.add(sheet_name.casefold())
             seen_parts.add(sheet_part)
             if not related(sheet_type, "worksheet"):
@@ -1112,13 +1211,14 @@ def _query_sheets(z: Any, *, verify: bool):
                             "http://schemas.microsoft.com/office/2006/relationships/xlIntlMacrosheet",
                         }):
                     continue
-                raise ValueError(f"unrecognized sheet relationship for {sheet_name}")
+                raise _QueryPartError(sheet_part, f"unrecognised sheet relationship for {sheet_name}")
         if sheet_part not in names:
             continue
 
         tables = []
         sheet_rels = _part_rels(z, names, sheet_part, verify=verify)
-        for typ, table_part in sheet_rels.values():
+        links = verified_links[sheet_part] if verify else sheet_rels.values()
+        for typ, table_part in links:
             if not related(typ, "table"):
                 continue
             tab = read(table_part, "table")
@@ -1133,7 +1233,7 @@ def _query_sheets(z: Any, *, verify: bool):
             table_rels = _part_rels(z, names, table_part, verify=verify)
             targets = [part for typ, part in table_rels.values() if related(typ, "queryTable")]
             if verify and len(targets) != 1:
-                raise ValueError(f"missing or ambiguous query table for {table_part}")
+                raise _QueryPartError(table_part, "missing or ambiguous query table relationship")
             record = {"table_part": table_part, "table_ref": table_ref, "query_table_part": "",
                       "query_table_name": "", "connection_id": "", "connection_found": False,
                       "query_name": None}
@@ -1141,6 +1241,7 @@ def _query_sheets(z: Any, *, verify: bool):
                 qt = read(qt_part, "queryTable")
                 if qt is None:
                     continue
+                connection_part_being_read = qt_part
                 cid = qt.get("connectionId") or ""
                 key = connection_key(cid)
                 record.update(query_table_part=qt_part, query_table_name=qt.get("name") or "",
@@ -1154,11 +1255,12 @@ def _query_sheets(z: Any, *, verify: bool):
                 if related(typ, "queryTable"):
                     direct = read(part, "queryTable")
                     if any(t["query_table_name"] == direct.get("name") for t in tables):
-                        raise ValueError(f"ambiguous query table on {sheet_name}")
+                        raise _QueryPartError(part, f"ambiguous query table on {sheet_name}")
         yield sheet_name, sheet_part, tables
 
 
-def query_table_details(workbook: Any) -> dict[str, tuple[str, list[dict[str, Any]]]]:
+def query_table_details(workbook: Any, *, worksheet_parts=None, table_owners=None,
+                        explain=False) -> dict[str, tuple[str, list[dict[str, Any]]]]:
     """Worksheet name -> (worksheet part, all query-backed tables), including tables away from A1.
 
     Accept a path or an open ZipFile. An unprovable package yields no witnesses.
@@ -1167,7 +1269,8 @@ def query_table_details(workbook: Any) -> dict[str, tuple[str, list[dict[str, An
     import zipfile
 
     def collect(package):
-        return {sheet: (part, tables) for sheet, part, tables in _query_sheets(package, verify=True)}
+        records = _query_sheets(package, verify=True, worksheet_parts=worksheet_parts, table_owners=table_owners)
+        return {sheet: (part, tables) for sheet, part, tables in records}
 
     try:
         if isinstance(workbook, zipfile.ZipFile):
@@ -1175,7 +1278,8 @@ def query_table_details(workbook: Any) -> dict[str, tuple[str, list[dict[str, An
         with zipfile.ZipFile(Path(common.native_path(workbook))) as package:
             return collect(package)
     except Exception:
-        # This optional proof must fail closed, including on ZIP decoding and XML errors.
+        if explain:
+            raise
         return {}
 
 

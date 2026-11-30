@@ -167,7 +167,7 @@ def platform_is_windows() -> bool:
     return sys.platform.startswith("win")
 
 
-# ---------------------------------------------------------------- seal (NOTES_stage2b item 7; spec 7.2)
+# ---------------------------------------------------------------- seal (spec 7.2)
 SEAL = "manifest.sha256"
 
 
@@ -197,7 +197,7 @@ def verify_seal(run_dir: Path) -> str:
     return got
 
 
-# ---------------------------------------------------------------- P8 to P11 outputs (NOTES_stage2b item 8)
+# ---------------------------------------------------------------- P8 to P11 outputs
 LATE_DIRS = ("samples", "trace", "checks")
 LATE_TOP = ("report.md", "report_status.json", "trace_report.md", "renames.csv", "rename_report.json",
             "secret_scan_report.json")

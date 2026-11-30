@@ -8,9 +8,7 @@ audited afterwards. Three rules (design spec v2, section 0.1):
 3. **Every step leaves a file.** What the file holds depends on the confidence level.
 
 It does not make a query correct; it makes errors visible and restricts the report's wording (spec 4.4).
-Governing documents: `../20261107_create_process_data_query_checker_design_spec_v5.md` (v1 to v4 kept as the
-historical record) and `../20261107_create_process_data_query_checker_design_decisions_v1.md` (sections 4 to 11 are the build
-rulings).
+The design spec is kept outside this plugin; its current version is v5 (earlier versions are the historical record), and the "spec N.N" references in this README point to it.
 
 ## What it does, phase by phase
 
@@ -468,16 +466,15 @@ lock bound to the exact table set, composite and typed joins in source recompute
 per-table G13 answers, bound-column traps, `--freeze B --new-attempt`, stamped logic inputs, the p8_trace G8 exit.
 Fix round 5, offline only: legacy entries admitted only with their recorded cap, per-(unit, measure) source coverage
 (`measures_partially_recomputed`), step-to-step lookups NOT_APPLICABLE below level 90, card conditions parsed as SQL
-at G1a and P9, samples/trace/logic inputs archived on a new attempt with stamped trace results. Fix round 6: the P0 write probe as a CREATE TABLE dry run was observed live (`build/dryrun_ddl_probe.py`); the rest of round 6 (pop_bands and MECE conditions as a WHERE, quoted-by-Max scanning, `--redact-quoted`, the headline claim by strength) is offline only. Fix round 7, offline only: the Rights wording and the quoted-line rule wherever it sits in the card. Rounds 4 to 7 were first validated offline (the dry-run probe is the one path observed live during the build); run session_l60_05 then exercised the paths listed below live on the round-7 tree. The session walk (2026-11-08, level 60, live) reached G1a on
-the round-1 plugin. Exercised live by the closed run `session_l60_05` on the round-7 tree (P0 to P11 plus close at
+at G1a and P9, samples/trace/logic inputs archived on a new attempt with stamped trace results. Fix round 6: the P0 write probe as a CREATE TABLE dry run was observed live (`build/dryrun_ddl_probe.py`); the rest of round 6 (pop_bands and MECE conditions as a WHERE, quoted-by-the-user scanning, `--redact-quoted`, the headline claim by strength) is offline only. Fix round 7, offline only: the Rights wording and the quoted-line rule wherever it sits in the card. Rounds 4 to 7 were first validated offline (the dry-run probe is the one path observed live during the build); a closed live run then exercised the paths listed below live on the round-7 tree. The live session walk reached G1a on
+the round-1 plugin. Exercised live by a closed run on the round-7 tree (P0 to P11 plus close at
 level 60, single author, no reference): the preflight dry-run probe, the G2 lock, G13 settlement, pin, run_steps and
 the ledger, reconcile, the source-recompute trace, the MECE and chain logic tests, G16, the secrets scan INFO path,
 the close dry run. Still offline only: reference import and tie-out, B rewrite `--new-attempt`, the level 70 to 100
-artifacts, a second author, the legacy ledger block, the G15 budget stop, redaction. Hooks verified live in a real Claude Code session on 2026-11-08: run `session_l60_06`, driven by Max in his own
-session (plugin loaded with `--plugin-dir`, level 60, P0 to P11, G16 acknowledged): the gate hook on 55 Bash calls
+artifacts, a second author, the legacy ledger block, the G15 budget stop, redaction. Hooks verified live in a real Claude Code session (plugin loaded with `--plugin-dir`, level 60, P0 to P11, G16 acknowledged): the gate hook on 55 Bash calls
 (none blocked: only scripts were called), csv_check on 52, Stop on 10 turns with 3 blocks, each correct (an open
 G0a, P1 in progress without an exit status, an open G1a); nothing timed out. The same run drove the skills from a
-real Claude session for the first time. Fix round 11 (what run 06 surfaced), offline only: the packet's value-map
+real Claude session for the first time. Fix round 11 (what the hook-verification run surfaced), offline only: the packet's value-map
 sidecar, the table decision refreshed at P3, the P1 question prompt, `aggregation_weight` against `chain.entity`, the
 report's `## Files` section and its no-reference sentence, forward-slash `RUN=`/`QT_HOME=`, lint B2, the caps in the
 G0a request. The plugin.json version is not bumped for round 11: the run folder's `plugin_version` stamp rule stays as
@@ -492,9 +489,9 @@ only the numbered `executed/NN.run.sql` files (`executed/A.run.sql` gets its own
 (cold review of rounds 13 and 14), offline only: the viewer's stale-verdict label, the scan of `view.html` and the
 "not yet secret-scanned" banner, the round-14 gate rule on the page, `--out` kept out of other runs, node colours by
 the spec 6.4 result, and the G1b weight confirmation bound to the output grain. Round 13, offline only: the run viewer `view.py` (`view.html`, derived and unsealed), the `/query-trail:view`
-skill, `view.html` in the report's `## Files` when it exists. Rendered from run `session_l60_06` and checked in Edge
+skill, `view.html` in the report's `## Files` when it exists. Rendered from a live run and checked in Edge
 headless and Chromium at 1920, 1280, 800 and 600 px windows. Assumed or unverified: `user-invocable: false` behaviour; the edit hook (`edit_guard.py`) inside a live
-session (run 06 made no Write or Edit call, so it never fired; tested headless only).
+session (that run made no Write or Edit call, so it never fired; tested headless only).
 
 Round 14 (Max overturned the round-12 ruling): at G1b, a sealed `aggregation_weight: not_applicable` on a grouped output contract (non-empty `grain` in `03_output_contract.json`) stops `card_freeze.py` with exit 3 until Max confirms on the record that no combined total is wanted (`decide.py --gate G1b --outcome confirmed --check-id aggregation_weight:not_applicable`); the card is never edited, and a different weight is a new run. Round 14 also tightens phase exits: a per-run gate counts as answered only by a `decisions.csv` row with no `--check-id` whose outcome closes it (`state.CLOSING_OUTCOMES`: G0a approve; G0b accept; G1a, G2, G3, G1b approve; G11 approve, accept or signed; G12 signed, approve or accept; G5 approve or skip) and that no later row supersedes; a check-id row, a trap resolution or a lone reject, stop or decline does not let the phase move on.
 

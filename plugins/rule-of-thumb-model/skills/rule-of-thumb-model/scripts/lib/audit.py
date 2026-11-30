@@ -2649,11 +2649,669 @@ def _query_rectangle(ref: str, *, absolute: bool) -> tuple[int, int, int, int] |
     return None
 
 
-def _query_name_witnesses(package, book, sheets, entries):
-    """Map individual saved definedName elements to their independently witnessed tables."""
+# A declared type also identifies parts saved at nonstandard OPC paths. The
+# patterns cover conventional locations when the ZIP uses a generic default.
+_SS_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml."
+_DRAW_TYPE = "application/vnd.openxmlformats-officedocument.drawingml."
+_MS_TYPE = "application/vnd.ms-excel."
+_OFFICE_TYPE = "application/vnd.openxmlformats-officedocument."
+_QUERY_PART_TYPES = (
+    # kind, recognised content types, conventional member names
+    ("workbook", (_SS_TYPE + "sheet.main+xml", _SS_TYPE + "template.main+xml",
+                  _MS_TYPE + "sheet.macroEnabled.main+xml", _MS_TYPE + "template.macroEnabled.main+xml",
+                  _MS_TYPE + "addin.macroEnabled.main+xml"), r"xl/workbook\.xml"),
+    ("worksheet", (_SS_TYPE + "worksheet+xml",), r"xl/worksheets/[^/]+\.xml"),
+    ("chartsheet", (_SS_TYPE + "chartsheet+xml",), r"xl/chartsheets/[^/]+\.xml"),
+    ("dialogsheet", (_SS_TYPE + "dialogsheet+xml",), r"xl/dialogsheets/[^/]+\.xml"),
+    ("macrosheet", (_MS_TYPE + "macrosheet+xml", _MS_TYPE + "intlmacrosheet+xml"),
+     r"xl/(?:macro|intlmacro)sheets/[^/]+\.xml"),
+    ("table", (_SS_TYPE + "table+xml",), r"xl/tables/[^/]+\.xml"),
+    ("chart", (_DRAW_TYPE + "chart+xml", "application/vnd.ms-office.chartex+xml"),
+     r"xl/charts/chart(?:Ex)?[0-9]+\.xml"),
+    ("drawing", (_OFFICE_TYPE + "drawing+xml", _DRAW_TYPE + "chartshapes+xml"),
+     r"xl/(?:drawings/(?:drawing|userShapes)|charts/userShapes)[0-9]+\.xml"),
+    ("vml", (_OFFICE_TYPE + "vmlDrawing",), r"xl/drawings/[^/]+\.vml"),
+    ("controls", (_MS_TYPE + "controlproperties+xml",),
+     r"xl/ctrlProps/[^/]+\.xml"),
+    ("pivot", (_SS_TYPE + "pivotCacheDefinition+xml",), r"xl/pivotCache/pivotCacheDefinition[0-9]+\.xml"),
+    ("connections", (_SS_TYPE + "connections+xml",), r"xl/connections\.xml"),
+    ("custom", (), r"customXml/(?!itemProps[0-9]+\.xml$)[^/]+\.xml"),
+    ("opaque", ("application/vnd.ms-office.vbaProject", "application/vnd.ms-office.activeX+xml",
+                "application/vnd.ms-office.activeX"), r"xl/(?:vbaProject\.bin|activeX/(?!_rels/)[^/]+)"),
+    ("skip", ("application/vnd.openxmlformats-package.relationships+xml",),
+     r"(?:[^/]+/)*_rels/[^/]*\.rels"),
+    ("skip", (), r"\[Content_Types\]\.xml"),
+    ("skip", tuple(_SS_TYPE + name + "+xml" for name in (
+        "styles", "sharedStrings", "calcChain", "comments", "pivotTable", "pivotCacheRecords",
+        "externalLink", "queryTable", "sheetMetadata")),
+     r"xl/(?:(?:styles|sharedStrings|calcChain|metadata)\.xml|(?:comments[0-9]+|comments/[^/]+)\.xml"
+     r"|pivotTables/[^/]+\.xml|pivotCache/pivotCacheRecords[0-9]+\.xml|externalLinks/[^/]+\.xml"
+     r"|queryTables/[^/]+\.xml)"),
+    ("skip", (_OFFICE_TYPE + "theme+xml", _OFFICE_TYPE + "themeOverride+xml"), r"xl/theme/[^/]+\.xml"),
+    ("skip", ("application/vnd.openxmlformats-package.core-properties+xml",
+              _OFFICE_TYPE + "extended-properties+xml", _OFFICE_TYPE + "custom-properties+xml"),
+     r"docProps/[^/]+"),
+    ("skip", (_SS_TYPE + "printerSettings",), r"xl/printerSettings/[^/]+\.bin"),
+    ("skip", (_MS_TYPE + "threadedcomments+xml", _MS_TYPE + "person+xml"),
+     r"xl/(?:threadedComments|persons)/[^/]+\.xml"),
+    ("skip", tuple(_MS_TYPE + name + "+xml" for name in ("slicer", "slicerCache", "timeline", "timelineCache")),
+     r"xl/(?:slicers|slicerCaches|timelines|timelineCaches)/[^/]+\.xml"),
+    ("skip", ("application/vnd.ms-office.chartstyle+xml", "application/vnd.ms-office.chartcolorstyle+xml"),
+     r"xl/charts/(?:style|colors|colorStyle)[0-9]+\.xml"),
+    ("skip", (_OFFICE_TYPE + "customXmlProperties+xml",), r"customXml/itemProps[0-9]+\.xml"),
+    ("skip", (_MS_TYPE + "model",), r"xl/model/[^/]+"),
+    ("skip", (), r"xl/richData/[^/]+\.xml"),
+    ("skip", (_OFFICE_TYPE + "oleObject",), r"xl/embeddings/[^/]+"),
+    ("skip", (), r"xl/media/[^/]+"),
+)
+
+
+def _query_part_kinds(package):
+    from . import check
+
+    types_part = "[Content_Types].xml"
+    ct = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+    files = {}
+    for info in package.infolist():
+        part = info.filename
+        if part in files:
+            raise check._QueryPartError(part, "duplicate ZIP entry")
+        if info.file_size > XML_SCAN_LIMIT:
+            raise check._QueryPartError(part, "part exceeds the scan limit")
+        files[part] = info
+    total = 0
+    for part, info in files.items():
+        total += info.file_size
+        if total > XML_SCAN_LIMIT:
+            raise check._QueryPartError(part, "package exceeds the scan limit at this entry")
+
+    defaults, overrides = {}, {}
+    for stack in check._query_nodes(package, types_part, ct + "Types"):
+        if len(stack) == 1:
+            continue
+        node = stack[-1]
+        if len(stack) == 2 and node.tag == ct + "Default":
+            mapping, key = defaults, node.get("Extension", "").lower()
+        elif len(stack) == 2 and node.tag == ct + "Override":
+            mapping, key = overrides, node.get("PartName", "").removeprefix("/")
+            if key not in files:
+                raise check._QueryPartError(key, "declared part is missing")
+        else:
+            raise check._QueryPartError(types_part, "invalid content type declaration")
+        if not key or key in mapping or not node.get("ContentType"):
+            raise check._QueryPartError(types_part, f"invalid or repeated declaration for {key!r}")
+        mapping[key] = node.get("ContentType").lower()
+
+    by_type = {mime.lower(): kind for kind, types, _ in _QUERY_PART_TYPES for mime in types}
+    kinds = {}
+    for part, info in files.items():
+        if info.is_dir() and not info.file_size:
+            kinds[part] = "skip"
+            continue
+        mime = overrides.get(part, defaults.get(part.rsplit(".", 1)[-1].lower(), ""))
+        declared = by_type.get(mime)
+        located = next((kind for kind, _, pattern in _QUERY_PART_TYPES if re.fullmatch(pattern, part)), None)
+        if "opaque" in (declared, located):
+            raise check._QueryPartError(part, "compressed VBA project or ActiveX part cannot be inspected")
+        if declared and located and declared != located:
+            raise check._QueryPartError(part, "part location and declared type disagree")
+        if declared:
+            kinds[part] = declared
+        elif located and (mime in {"", "application/xml", "text/xml", "application/octet-stream"}
+                          or part.startswith(("xl/media/", "xl/embeddings/", "xl/richData/", "docProps/"))
+                          or located == "custom"):
+            kinds[part] = located
+        else:
+            raise check._QueryPartError(part, f"unrecognised part type {mime!r}")
+    return kinds
+
+
+@dataclass(frozen=True)
+class _QueryRefusal:
+    part: str
+    place: str
+    detail: str
+    used: bool = False
+
+    def message(self):
+        if self.used:
+            return f"used at {self.place}"
+        return f"not verified because {self.place}: {self.detail}"
+
+
+def _query_tag(tag):
+    return tag.rsplit("}", 1)[-1]
+
+
+def _query_analysis(expression):
+    from . import formula
+
+    text = expression.strip()
+    source = formula.display_form(text)
+    analysis = formula.analyze(text)
+    if not analysis.ok:
+        raise ValueError(analysis.error or "formula could not be tokenized")
+    if analysis.incomplete is not None:
+        raise ValueError(analysis.incomplete[0])
+
+    # tokenize() reports positions in the display form, including its leading "=".
+    offset = 1
+    opened = []
+    last = None
+    for token in formula.tokenize(text):
+        if source[offset:token.start].strip():
+            raise ValueError("formula tokenizer skipped input")
+        offset = token.end
+        if token.subtype == "OPEN":
+            opened.append(token.type)
+        elif token.subtype == "CLOSE":
+            if not opened or opened.pop() != token.type:
+                raise ValueError("unmatched closing delimiter")
+        if token.type not in {"WHITE-SPACE", "WSPACE"}:
+            last = token
+    if (opened or last is None or source[offset:].strip()
+            or last.type in {"OPERATOR-INFIX", "OPERATOR-PREFIX", "SEP"}):
+        raise ValueError("incomplete formula")
+    return analysis, source
+
+
+_SHEET_FORMULA_TAGS = {"f", "formula", "formula1", "formula2"}
+
+
+class _QueryTextPaths:
+    """Retain descendants of text-bearing elements until _query_nodes yields their parent."""
+    def __init__(self, tags):
+        self.tags = tags
+
+    def __contains__(self, path):
+        # _query_nodes tests "*" and root-relative tuples of expanded XML tags.
+        return isinstance(path, tuple) and any(_query_tag(tag) in self.tags for tag in path[:-1])
+
+
+class _QueryUses:
+    def __init__(self, witnesses, scopes, sheets, entries):
+        self.patterns = {
+            entry: re.compile(r"(?<![\w.])" + re.escape(entry.get("name")) + r"(?![\w.])", re.IGNORECASE)
+            for entry in witnesses
+        }
+        self.by_name = {}
+        for entry in witnesses:
+            self.by_name.setdefault(entry.get("name").casefold(), []).append(entry)
+        self.scopes = {entry: sheet.casefold() for entry, sheet in scopes.items()}
+        self.sheets = {sheet.casefold() for sheet in sheets.values()}
+        self.local = {(sheet, entry.get("name", "").casefold()) for entry, sheet in self.scopes.items()}
+        self.global_names = {e.get("name", "").casefold() for e in entries if "localSheetId" not in e.attrib}
+        self.refusals = {}
+
+    def record(self, entry, part, place, detail="", *, used=False):
+        if entry not in self.refusals or (used and not self.refusals[entry].used):
+            self.refusals[entry] = _QueryRefusal(part, place, detail, used)
+
+    def backstop(self, text, part, place, skip=None):
+        for entry, pattern in self.patterns.items():
+            if entry is not skip and entry not in self.refusals and pattern.search(text):
+                self.record(entry, part, place, "the text contains the defined name")
+
+    def element_formula(self, node, owner, part, place, skip=None):
+        self.formula(node.text, owner, part, place, skip)
+        if len(node):
+            self.backstop("".join(node.itertext()), part, place, skip)
+
+    def reference(self, name, qualifier, workbook, owner, part, place, skip=None, *, text=""):
+        if workbook is None and re.match(r"\s*\[0\]!", text):
+            workbook = "[0]"
+        name = name.casefold()
+        for entry in self.by_name.get(name, ()):
+            if entry is skip:
+                continue
+            if workbook is not None:
+                index = re.fullmatch(r"\[([0-9]+)\]", workbook)
+                if index and int(index[1]) >= 1:
+                    continue
+                if index and not qualifier and name in self.global_names:
+                    continue
+                self.record(entry, part, place, f"cannot resolve workbook qualifier {workbook!r}")
+            elif qualifier is not None:
+                sheet = qualifier.casefold()
+                if sheet == self.scopes[entry]:
+                    self.record(entry, part, place, used=True)
+                elif sheet not in self.sheets:
+                    self.record(entry, part, place, f"unknown sheet qualifier {qualifier!r}")
+            elif owner is not None and owner.casefold() == self.scopes[entry]:
+                self.record(entry, part, place, used=True)
+            elif owner is None or ((owner.casefold(), name) not in self.local and name not in self.global_names):
+                self.record(entry, part, place, "unqualified name has no proven binding here")
+
+    def literal(self, value, owner, part, place, skip=None, *, mashup=False):
+        if mashup:
+            self.backstop(value, part, place, skip)
+        value = value.casefold()
+        for name, entries in self.by_name.items():
+            for entry in entries:
+                if entry is skip:
+                    continue
+                sheet = self.scopes[entry]
+                quoted = "'" + sheet.replace("'", "''") + "'"
+                if value in {sheet + "!" + name, quoted + "!" + name}:
+                    self.record(entry, part, place, used=True)
+                elif value == name:
+                    if mashup or (owner is not None and owner.casefold() == sheet):
+                        self.record(entry, part, place, used=True)
+                    elif owner is None:
+                        self.record(entry, part, place, "literal name has no proven sheet here")
+
+    def formula(self, text, owner, part, place, skip=None):
+        if not text or not text.strip():
+            return
+        if skip is not None and all(entries == [skip] for entries in self.by_name.values()):
+            return
+        try:
+            analysis, source = _query_analysis(text)
+            for ref in analysis.refs:
+                if ref.kind == "name":
+                    self.reference(ref.a1, ref.sheet, ref.workbook, owner, part, place, skip, text=ref.text)
+            for literal in analysis.literals:
+                if (literal.kind != "text" or literal.arg_index != 1
+                        or literal.function not in {"INDIRECT", "HYPERLINK"}):
+                    continue
+                for call in analysis.calls:
+                    if call.name != literal.function or not call.args:
+                        continue
+                    start, end = call.args[0]
+                    if not (start <= literal.start and literal.end <= end):
+                        continue
+                    if source[start:literal.start].strip() or source[literal.end:end].strip():
+                        continue
+                    value = literal.value
+                    if call.name == "INDIRECT":
+                        self.literal(value, owner, part, place, skip)
+                    elif value.startswith("#"):
+                        self.literal(value[1:], owner, part, place, skip)
+                    break
+        except Exception as exc:
+            for entries in self.by_name.values():
+                for entry in entries:
+                    if entry is not skip:
+                        self.record(entry, part, place, f"formula could not be parsed ({exc})")
+        self.backstop(text, part, place, skip)
+
+
+_SHEET_FORMULA_ATTRS = {
+    "cfvo": {"val"}, "hyperlink": {"location"}, "dataRef": {"name"},
+    "controlPr": {"linkedCell", "listFillRange", "macro"},
+    "objectPr": {"linkedCell", "listFillRange", "macro"}, "oleObject": {"link"},
+}
+
+
+def _query_attributes(scan, node, names, owner, part, place):
+    for attr, value in node.attrib.items():
+        key = _query_tag(attr)
+        if key in names:
+            if key == "location":
+                value = value.removeprefix("#")
+            scan.formula(value, owner, part, f"{place}@{key}")
+
+
+def _query_sheet(scan, stack, owner, part):
+    from . import check
+
+    node = stack[-1]
+    tag = _query_tag(node.tag)
+    if tag in _SHEET_FORMULA_TAGS:
+        cell = next((el.get("r") for el in reversed(stack[:-1]) if _query_tag(el.tag) == "c"), None)
+        place = f"{part} cell {cell}" if cell else f"{part} {tag}"
+        scan.element_formula(node, owner, part, place)
+    elif tag in _SHEET_FORMULA_ATTRS:
+        if tag == "dataRef":
+            if check._DOC_REL_NS + "id" in node.attrib:
+                scan.backstop(node.get("name", ""), part, f"{part} dataRef@name")
+                return
+            owner = node.get("sheet", owner)
+        _query_attributes(scan, node, _SHEET_FORMULA_ATTRS[tag], owner, part, f"{part} {tag}")
+
+
+def _query_table(scan, stack, owner, part):
+    node = stack[-1]
+    tag = _query_tag(node.tag)
+    if tag in {"calculatedColumnFormula", "totalsRowFormula"}:
+        scan.formula(node.text, owner, part, f"{part} {tag}")
+
+
+def _query_chart(scan, stack, owner, part):
+    node = stack[-1]
+    if _query_tag(node.tag) == "f":
+        scan.formula(node.text, None, part, f"{part} f")
+
+
+def _query_drawing(scan, stack, owner, part):
+    node = stack[-1]
+    tag = _query_tag(node.tag)
+    fields = {"macro", "textlink"}
+    if tag == "cameraTool":
+        fields.add("cellRange")
+    if tag in {"f", "textlink", "macro"}:
+        scan.formula(node.text, None, part, f"{part} {tag}")
+    _query_attributes(scan, node, fields, None, part, f"{part} {tag}")
+
+
+def _query_control(scan, stack, owner, part):
+    node = stack[-1]
+    tag = _query_tag(node.tag)
+    fields = {"FmlaLink", "FmlaRange", "FmlaGroup", "FmlaTxbx", "FmlaPict", "FmlaMacro",
+              "fmlaLink", "fmlaRange", "fmlaGroup", "fmlaTxbx", "macro"}
+    if tag in fields:
+        scan.formula(node.text, owner, part, f"{part} {tag}")
+    _query_attributes(scan, node, fields, owner, part, f"{part} {tag}")
+
+
+def _query_pivot(scan, stack, owner, part):
+    node = stack[-1]
+    tag = _query_tag(node.tag)
+    if tag in {"worksheetSource", "rangeSet"}:
+        name = node.get("name", "").casefold()
+        sheet = node.get("sheet")
+        for entry in scan.by_name.get(name, ()):
+            if sheet is None or sheet.casefold() == scan.scopes[entry]:
+                scan.record(entry, part, f"{part} {tag}@name", used=True)
+            elif sheet.casefold() not in scan.sheets:
+                scan.record(entry, part, f"{part} {tag}@sheet", f"unknown pivot source sheet {sheet!r}")
+
+
+def _query_connection(scan, stack, owner, part):
+    node = stack[-1]
+    tag = _query_tag(node.tag)
+    fields = {"parameter": {"cell"}, "rangePr": {"sourceName"}}
+    if tag in fields:
+        _query_attributes(scan, node, fields[tag], None, part, f"{part} {tag}")
+
+
+_QUERY_XML_READERS = {
+    "worksheet": ({"worksheet"}, _query_sheet), "chartsheet": ({"chartsheet"}, _query_sheet),
+    "dialogsheet": ({"dialogsheet"}, _query_sheet),
+    "macrosheet": ({"macrosheet", "intlMacrosheet"}, _query_sheet),
+    "table": ({"table"}, _query_table), "chart": ({"chartSpace"}, _query_chart),
+    "drawing": ({"wsDr", "userShapes", "chartDrawing"}, _query_drawing),
+    "controls": ({"formControlPr"}, _query_control), "vml": ({"xml"}, _query_control),
+    "pivot": ({"pivotCacheDefinition"}, _query_pivot), "connections": ({"connections"}, _query_connection),
+}
+
+
+def _m_strings(source, max_length):
+    """Read M string tokens, skipping quoted identifiers and nested comments."""
+    from itertools import chain
+
+    chars = chain.from_iterable(iter(lambda: source.read(32768), ""))
+    current = next(chars, "")
+    ahead = next(chars, "")
+
+    def advance():
+        nonlocal current, ahead
+        current, ahead = ahead, next(chars, "")
+
+    def escape(match):
+        special = {"cr": "\r", "lf": "\n", "tab": "\t", "#": "#", "(": "(", ")": ")"}
+        result = []
+        for code in match[1].split(","):
+            if code in special:
+                result.append(special[code])
+            elif re.fullmatch(r"[0-9a-fA-F]{4}(?:[0-9a-fA-F]{4})?", code):
+                result.append(chr(int(code, 16)))
+            else:
+                raise ValueError("invalid Power Query character escape")
+        return "".join(result)
+
+    while current:
+        pair = current + ahead
+        if pair == "//":
+            while current and current not in "\r\n":
+                advance()
+        elif pair == "/*":
+            advance()
+            advance()
+            depth = 1
+            while depth:
+                if not current:
+                    raise ValueError("unterminated Power Query comment")
+                if current + ahead in {"/*", "*/"}:
+                    depth += 1 if current == "/" else -1
+                    advance()
+                advance()
+        elif current == '"' or pair == '#"':
+            identifier = current == "#"
+            if identifier:
+                advance()
+            advance()
+            buf = []
+            length = 0
+            while current:
+                if current == '"':
+                    advance()
+                    if current != '"':
+                        break
+                length += 1
+                if not identifier and length <= max_length:
+                    buf.append(current)
+                advance()
+            else:
+                raise ValueError("unterminated Power Query string")
+            if not identifier and length <= max_length:
+                yield re.sub(r"#\(([^)]*)\)", escape, "".join(buf))
+        else:
+            advance()
+
+
+def _query_m_archive(scan, blob, part):
+    import io
+    import shutil
+    import tempfile
+
+    blob.seek(0)
+    signature = blob.read(4)
+    section = "Formulas/Section1.m"
+    with tempfile.TemporaryFile() as embedded:
+        if signature == b"PK\x03\x04":
+            archive = blob
+        else:
+            # MS-QDEFF prefixes Package Parts with Version and PackagePartsLength.
+            size_field = blob.read(4)
+            if signature != b"\0\0\0\0" or len(size_field) != 4:
+                raise ValueError("invalid DataMashup package header")
+            remaining = int.from_bytes(size_field, "little")
+            if remaining > XML_SCAN_LIMIT:
+                raise ValueError("DataMashup package exceeds the scan limit")
+            while remaining:
+                chunk = blob.read(min(remaining, 65536))
+                if not chunk:
+                    raise ValueError("truncated DataMashup package")
+                embedded.write(chunk)
+                remaining -= len(chunk)
+            archive = embedded
+        archive.seek(0)
+        with zipfile.ZipFile(archive) as inner:
+            sections = []
+            total = 0
+            for info in inner.infolist():
+                total += info.file_size
+                if total > XML_SCAN_LIMIT:
+                    raise ValueError(f"DataMashup exceeds the scan limit at {info.filename}")
+                if info.filename.startswith("Formulas/") and info.filename.lower().endswith(".m"):
+                    sections.append(info.filename)
+            if section not in sections or len(set(sections)) != len(sections):
+                raise ValueError("missing or ambiguous Formulas/Section1.m")
+            max_name = max(len(name) for name in scan.by_name)
+            max_sheet = max(map(len, scan.scopes.values()), default=0)
+            # Even an eight-digit M character escape needs at most eleven
+            # input characters per decoded character.
+            bound = 12 * (2 * max_sheet + max_name + 3)
+            for name in sections:
+                with inner.open(name) as member, io.TextIOWrapper(member, encoding="utf-8-sig") as source:
+                    for value in _m_strings(source, bound):
+                        scan.literal(value, None, part, f"{part} {name}", mashup=True)
+
+
+def _query_custom(scan, package, part):
+    import base64
+    import shutil
+    import tempfile
+    from xml.parsers import expat
+
+    with package.open(part) as source, tempfile.TemporaryFile() as blob:
+        first = source.read(65536)
+        if first.startswith(b"PK\x03\x04"):
+            blob.write(first)
+            shutil.copyfileobj(source, blob, 65536)
+            _query_m_archive(scan, blob, part)
+            return
+
+        pending = b""
+        padded = False
+
+        def decode(data):
+            nonlocal pending, padded
+            if isinstance(data, str):
+                data = data.encode("ascii")
+            data = b"".join(data.split())
+            if not data:
+                return
+            if padded:
+                raise ValueError("data follows base64 padding")
+            data = pending + data
+            end = len(data) - len(data) % 4
+            chunk, pending = data[:end], data[end:]
+            blob.write(base64.b64decode(chunk, validate=True))
+            padded = b"=" in chunk
+
+        probe = first.removeprefix(b"\xef\xbb\xbf").lstrip()
+        if not probe or probe.startswith((b"<", b"\xff\xfe", b"\xfe\xff", b"\0<")):
+            parser = expat.ParserCreate(namespace_separator="}")
+            found = active = False
+
+            def start(tag, attrs):
+                nonlocal found, active
+                if active:
+                    raise ValueError("unexpected XML inside DataMashup")
+                if _query_tag(tag) == "DataMashup":
+                    if found:
+                        raise ValueError("multiple DataMashup payloads")
+                    found = active = True
+
+            def end(tag):
+                nonlocal active
+                if _query_tag(tag) == "DataMashup":
+                    active = False
+
+            parser.StartElementHandler = start
+            parser.EndElementHandler = end
+            parser.CharacterDataHandler = lambda data: decode(data) if active else None
+            parser.Parse(first, False)
+            for chunk in iter(lambda: source.read(65536), b""):
+                parser.Parse(chunk, False)
+            parser.Parse(b"", True)
+            if not found:
+                return
+        else:
+            decode(probe)
+            for chunk in iter(lambda: source.read(65536), b""):
+                decode(chunk)
+        if pending:
+            raise ValueError("truncated base64 in DataMashup")
+        _query_m_archive(scan, blob, part)
+
+
+def _query_book(package):
+    """Keep definitions and sheet headers, releasing all other workbook XML."""
     import xml.etree.ElementTree as ET
+    from . import check
+
+    ns = check._MAIN_NS
+    book = ET.Element(ns + "workbook")
+    sheet_list = ET.SubElement(book, ns + "sheets")
+    definitions = ET.SubElement(book, ns + "definedNames")
+    with_children = set()
+    for stack in check._query_nodes(package, "xl/workbook.xml", ns + "workbook"):
+        node = stack[-1]
+        if len(stack) > 1 and stack[-2].tag == ns + "definedName":
+            with_children.add(stack[-2])
+        if len(stack) == 3 and stack[1].tag == ns + "sheets" and node.tag == ns + "sheet":
+            ET.SubElement(sheet_list, node.tag, node.attrib.copy())
+        if len(stack) == 3 and stack[1].tag == ns + "definedNames" and node.tag == ns + "definedName":
+            copy = ET.SubElement(definitions, node.tag, node.attrib.copy())
+            copy.text = node.text
+            if node in with_children:
+                ET.SubElement(copy, "child")
+        with_children.discard(node)
+    return book
+
+
+def _query_workbook_uses(scan, package, part, entries, scopes):
+    from . import check
+
+    direct = iter(entries)
+    retain = _QueryTextPaths({"definedName"})
+    for stack in check._query_nodes(package, part, check._MAIN_NS + "workbook", retain=retain):
+        node = stack[-1]
+        if _query_tag(node.tag) != "definedName":
+            continue
+        entry = None
+        if (len(stack) == 3 and stack[1].tag == check._MAIN_NS + "definedNames"
+                and node.tag == check._MAIN_NS + "definedName"):
+            entry = next(direct)
+        place = f"{part} definedName {node.get('name')!r}"
+        scan.element_formula(node, scopes.get(entry), part, place, skip=entry)
+
+
+def _query_scan_uses(package, kinds, book, entries, scopes, table_owners, scan):
+    from . import check
+
+    book_part = "xl/workbook.xml"
+    names = set(kinds)
+    book_rels = check._part_rels(package, names, book_part, verify=True)
+    owners = {}
+    for sheet in book.findall("{*}sheets/{*}sheet"):
+        _, part = book_rels[sheet.attrib[check._DOC_REL_NS + "id"]]
+        owners[part] = sheet.get("name")
+    controls = {}
+    for part, owner in owners.items():
+        for _, target in check._part_rels(package, names, part, verify=True).values():
+            if kinds.get(target) == "controls":
+                controls.setdefault(target, set()).add(owner)
+    for part, kind in kinds.items():
+        try:
+            if kind == "skip":
+                continue
+            if kind == "workbook":
+                if part != book_part:
+                    raise ValueError("additional workbook part")
+                _query_workbook_uses(scan, package, part, entries, scopes)
+            elif kind == "custom":
+                _query_custom(scan, package, part)
+            else:
+                roots, reader = _QUERY_XML_READERS[kind]
+                owner = owners.get(table_owners.get(part, part))
+                if part in controls and len(controls[part]) == 1:
+                    owner = next(iter(controls[part]))
+                retain = _QueryTextPaths(_SHEET_FORMULA_TAGS) if reader is _query_sheet else ()
+                for stack in check._query_nodes(package, part, retain=retain):
+                    if len(stack) == 1 and _query_tag(stack[0].tag) not in roots:
+                        raise ValueError(f"unexpected {kind} root {stack[0].tag!r}")
+                    reader(scan, stack, owner, part)
+                    if kind == "pivot":
+                        node = stack[-1]
+                        tag = _query_tag(node.tag)
+                        if tag in {"worksheetSource", "rangeSet"}:
+                            scan.backstop(node.get("name", ""), part, f"{part} {tag}@name")
+        except Exception as exc:
+            raise check._QueryPartError(part, exc) from exc
+
+
+def _query_name_witnesses(package, book, sheets, entries):
+    """Return each candidate's table evidence or the place its proof failed."""
     from . import check as _check
 
+    candidates = {}
+    decisions = {}
+    scan = None
+    current_part = "xl/workbook.xml"
     try:
         scopes = {}
         for entry in entries:
@@ -2684,63 +3342,46 @@ def _query_name_witnesses(package, book, sheets, entries):
         if not candidates:
             return {}
 
-        details = _check.query_table_details(package)
+        current_part = "[Content_Types].xml"
+        kinds = _query_part_kinds(package)
+        table_owners = {}
+        current_part = "xl/workbook.xml"
+        details = _check.query_table_details(
+            package, worksheet_parts={p for p, kind in kinds.items() if kind == "worksheet"},
+            table_owners=table_owners, explain=True,
+        )
         owners = Counter(t["query_table_part"] for _, tables in details.values() for t in tables)
         witnesses = {}
-        patterns = {}
         for entry, area in candidates.items():
             name = entry.get("name")
-            _, tables = details.get(scopes[entry], ("", ()))
+            part, tables = details.get(scopes[entry], ("xl/workbook.xml", ()))
+            decisions[entry] = _QueryRefusal(part, part, "no unique attached query table matches this name")
             matches = [t for t in tables if t["query_table_name"] == name]
             if len(matches) != 1:
                 continue
             table = matches[0]
             if (owners[table["query_table_part"]] != 1 or not table["connection_found"]
                     or _query_rectangle(table["table_ref"], absolute=False) != area):
-                continue
-            token = re.compile(r"(?<![\w.])" + re.escape(name) + r"(?![\w.])", re.IGNORECASE)
-            if any(token.search("".join(other.itertext())) for other in entries if other is not entry):
+                part = table["query_table_part"] if not table["connection_found"] else table["table_part"]
+                decisions[entry] = _QueryRefusal(part, part, "connection, ownership or table range did not match")
                 continue
             witnesses[entry] = table
-            patterns[entry] = token
-        if not witnesses:
-            return {}
-
-        worksheet_parts = {part for part, _ in details.values()}
-        types = ET.fromstring(package.read("[Content_Types].xml"))
-        ct = "{http://schemas.openxmlformats.org/package/2006/content-types}"
-        if types.tag != ct + "Types":
-            return {}
-        for override in types.findall(ct + "Override"):
-            if override.get("ContentType") == "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml":
-                worksheet_parts.add(override.attrib["PartName"].lstrip("/"))
-
-        worksheet_tag = book.tag.removesuffix("workbook") + "worksheet"
-        for part in worksheet_parts:
-            if package.getinfo(part).file_size > XML_SCAN_LIMIT:
-                return {}
-            with package.open(part) as stream:
-                events = ET.iterparse(stream, events=("start", "end"))
-                _, root = next(events)
-                if root.tag != worksheet_tag:
-                    return {}
-                for event, node in events:
-                    if event != "end":
-                        continue
-                    tag = node.tag.rsplit("}", 1)[-1]
-                    if tag in {"f", "formula", "formula1", "formula2"}:
-                        formula = "".join(node.itertext())
-                        for entry in tuple(witnesses):
-                            if patterns[entry].search(formula):
-                                del witnesses[entry]
-                        if not witnesses:
-                            return {}
-                    elif tag == "row":
-                        node.clear()
-        return witnesses
-    except Exception:
-        # Losing any evidence leaves the affected names on the ordinary error path.
-        return {}
+        if witnesses:
+            for part, _ in details.values():
+                if kinds[part] not in {"worksheet", "skip"}:
+                    raise _check._QueryPartError(part, "worksheet relationship and part type disagree")
+                kinds[part] = "worksheet"
+            scan = _QueryUses(witnesses, scopes, sheets, entries)
+            _query_scan_uses(package, kinds, book, entries, scopes, table_owners, scan)
+            decisions.update(witnesses)
+            decisions.update(scan.refusals)
+    except Exception as exc:
+        part = getattr(exc, "part", current_part)
+        failure = _QueryRefusal(part, part, str(exc))
+        decisions.update((entry, failure) for entry in candidates)
+        if scan is not None:
+            decisions.update(scan.refusals)
+    return decisions
 
 
 def _sheets_name_rules(ctx: _Ctx) -> None:
@@ -2749,11 +3390,11 @@ def _sheets_name_rules(ctx: _Ctx) -> None:
 
     try:
         with zipfile.ZipFile(ctx.path) as package:
-            book = ET.fromstring(package.read("xl/workbook.xml"))
+            book = _query_book(package)
             sheets = {i: s.get("name", "") for i, s in enumerate(book.findall("{*}sheets/{*}sheet"))}
             entries = book.findall("{*}definedNames/{*}definedName")
             witnesses = _query_name_witnesses(package, book, sheets, entries)
-    except (KeyError, OSError, zipfile.BadZipFile, ET.ParseError) as exc:
+    except (KeyError, ValueError, OSError, zipfile.BadZipFile, ET.ParseError) as exc:
         ctx.add("A-UNREADABLE", "error", f"could not read defined names from xl/workbook.xml ({exc})",
                 "open the workbook in Excel and save it as .xlsx")
         return
@@ -2779,14 +3420,21 @@ def _sheets_name_rules(ctx: _Ctx) -> None:
             reason = "reserved name"
         elif len(entry) == 0 and "#REF!" not in value.upper() and _NAME_LITERAL.fullmatch(value.strip()):
             reason = "literal constant"
-        elif entry in witnesses:
+        elif isinstance(witnesses.get(entry), dict):
             table = witnesses[entry]
             reason = "query result created by the application"
             message += (f", table part {table['table_part']!r}, query table {table['query_table_name']!r}, "
                         f"connection id {table['connection_id']!r}")
         else:
+            refusal = witnesses.get(entry)
+            advice = fix
+            if isinstance(refusal, _QueryRefusal):
+                message += ". Query-result exemption " + refusal.message()
+                data.update(part=refusal.part, place=refusal.place, reason=refusal.message())
+                if not refusal.used:
+                    advice = "Keep the name. Inspect the reported location, query-table ownership and uses before deciding."
             ctx.add("X-SHEETS-NAME", "error", message + ". Google Sheets cannot trace precedents and dependents "
-                    "through named ranges. Setting product: excel exempts the workbook from this rule.", fix, data=data)
+                    "through named ranges. Setting product: excel exempts the workbook from this rule.", advice, data=data)
             continue
         ctx.add("X-SHEETS-NAME", "info", f"{message} ({reason}, allowed)",
                 "Keep this name. For a disallowed name, " + fix, data=data)

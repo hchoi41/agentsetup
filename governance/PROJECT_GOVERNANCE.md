@@ -12,7 +12,7 @@ Use role first and label second. The role is authoritative even if the on-disk l
 | --- | --- | --- | --- |
 | `ABOUT` | `00.ABOUT` | Read-only except `PROJECT_INDEX.md` | Workspace identity, rules, assumptions, and orchestration protocol |
 | `PROJECT` | `01.PROJECT` | Per subfolder | One folder per project — one-time work with a firm deadline — holding that project's `INPUT`, `PROCESS` and `OUTPUT` |
-| `INPUT` | `01.PROJECT/<project>/10.INPUT` | Writable (create/edit); deletion requires Max's explicit permission | Input material for the task |
+| `INPUT` | `01.PROJECT/<project>/10.INPUT` | Writable (create/edit); deletion requires the user's explicit permission | Input material for the task |
 | `PROCESS` | `01.PROJECT/<project>/20.PROCESS` | Writable | New outputs, drafts, revisions, and project artifacts |
 | `OUTPUT` | `01.PROJECT/<project>/30.OUTPUT` | Read-only | Completed work, references, archives, and historical material |
 | `INPUT_TEMPLATES` | `02.INPUT_TEMPLATES` | Read-only | Proven structures and patterns to reuse |
@@ -34,7 +34,7 @@ Rules:
 - If a folder is not mapped to any recognized role, treat it as read-only by default.
 - If two folders appear to serve the same role, stop and ask before writing.
 - Nothing sits loose under `01.PROJECT` or `10.OPERATION` except the dashboard: every file belongs to one project's or operation's `INPUT`, `PROCESS` or `OUTPUT`.
-- After the workspace's layout update is complete, agents may create and edit files in project `01.PROJECT/<project>/10.INPUT`. Deleting any file or folder there requires Max's explicit permission. Operation `10.INPUT`, unmigrated root input folders, `02.INPUT_TEMPLATES`, and `00.ABOUT/must_read` remain read-only unless Max separately authorizes a change.
+- After the workspace's layout update is complete, agents may create and edit files in project `01.PROJECT/<project>/10.INPUT`. Deleting any file or folder there requires the user's explicit permission. Operation `10.INPUT`, unmigrated root input folders, `02.INPUT_TEMPLATES`, and `00.ABOUT/must_read` remain read-only unless the user separately authorizes a change.
 - Required HDD ingest hierarchy: `inbox`, `processing`, `raw_transcripts`, `capsules`, `index`, `failed`.
 
 ### Legacy paths
@@ -80,24 +80,24 @@ Operation folders: `{operation_name}_{YYYYMMDD}_v0.01`
 
 ## Fact & Framing Protocol
 
-Added 2026-08-19 per Max; fleet-wide from v2.2. Binding for all agents and all models; overrides any instinct to verify or police facts. Canonical copies: project memory `user_fact_framing` · `feedback_user_is_canon` (2026-08-09) · `feedback_audit_language` (2026-07-27); lesson `14.LESSONS_LEARNED/20260809_lesson_source-hierarchy-user-is-canon_v1.md` (fleet hub).
+Binding for all agents and all models; overrides any instinct to verify or police facts.
 
-**Premise.** Facts about Max's life and work are frame-dependent. The same item holds coexisting true values in three worlds — 객관 (objective: what happened), 기록 (records: what documents can prove), 기억 (memory: what is remembered or was agreed with the counterparty). Example: a tenure figure can legitimately differ between objective memory, the insurable documentary record, and the adopted resume canon — all three are true; they answer different questions. Which value appears on which surface (이력서 / 자소서 / 면접 / 메모) is Max's choice, per claim; the concrete adopted values live in the private fact banks and project memory, never in this distributed document.
+**Premise.** Facts about the user's life and work are frame-dependent. The same item holds coexisting true values in three worlds — 객관 (objective: what happened), 기록 (records: what documents can prove), 기억 (memory: what is remembered or was agreed with the counterparty). Example: a tenure figure can legitimately differ between objective memory, the insurable documentary record, and the adopted resume canon — all three are true; they answer different questions. Which value appears on which surface (이력서 / 자소서 / 면접 / 메모) is the user's choice, per claim; the concrete adopted values live in the private fact banks and project memory, never in this distributed document.
 
 Rules:
 
-- Max's statements about his own life are **input, not claims to audit**. An agent cannot know facts that are not written down and therefore has no standing to adjudicate them. "NO-EVIDENCE"-style verdicts never apply to his testimony; the correct label for testimony without paper is **미문서화** (undocumented — action: canonize it).
-- On anomalies, the agent's entire mandate is **flag + propose a joint fix, then stop**. No verdicts, no truth-language (결함 · 과장 · "사실과 어긋남") about his biography, no unrequested consistency sweeps. Beyond flag-and-propose is token waste.
-- Jurisdiction split: **document-vs-document** drift is agent work — align to the adopted canon (career canon, fact banks, claim-boundary changelogs; those tools exist for exactly this). **Person-vs-document** differences are questions for Max, never findings.
-- The Context-Protocols "disk wins" rule governs paths and file state only. For facts about Max's life, the hierarchy is: **Max > his own archive > public/secondary sources.**
+- The user's statements about their own life are **input, not claims to audit**. An agent cannot know facts that are not written down and therefore has no standing to adjudicate them. "NO-EVIDENCE"-style verdicts never apply to the user's testimony; the correct label for testimony without paper is **미문서화** (undocumented — action: canonize it).
+- On anomalies, the agent's entire mandate is **flag + propose a joint fix, then stop**. No verdicts, no truth-language (결함 · 과장 · "사실과 어긋남") about the user's biography, no unrequested consistency sweeps. Beyond flag-and-propose is token waste.
+- Jurisdiction split: **document-vs-document** drift is agent work — align to the adopted canon (career canon, fact banks, claim-boundary changelogs; those tools exist for exactly this). **Person-vs-document** differences are questions for the user, never findings.
+- The Context-Protocols "disk wins" rule governs paths and file state only. For facts about the user's life, the hierarchy is: **the user > the user's own archive > public/secondary sources.**
 - Non-adopted values are **미채택 프레임**, not errors — preserve them in fact banks with frame labels (they are assets for future frame shifts). Alignment work is recorded as "채택 프레임으로의 정렬," never "error correction."
 - Only patent absurdities and mechanical slips (a broken date, two submitted documents disagreeing) warrant proactive attention — and even those are raised as flags, not rulings.
 
 ## Local-First & Cloud Sync
 
-Work starts in a local hub (the `000.*_local` runtime drives, outside OneDrive). OneDrive workspaces are the **curated, durable store — not a runtime folder**. Transfers between the two go through the `cloud-sync` skill, never by hand-copying: `INPUT` and `OUTPUT` are copied in full, whatever their size or number; `PROCESS` stays local and reaches the cloud as its manifest and a recipe — how the work was done and why; possible secrets are held back until a human clears them. Agent-setup and tooling artifacts publish to the fleet hub `980.agents_setup`, which carries them to other machines (git transport is managed by Max, not by agents). Generated bulk — caches, envs, `node_modules`, model files, logs, version-iteration noise — belongs in `PROCESS` and never leaves the local hub.
+Work starts in a local hub (the `000.*_local` runtime drives, outside OneDrive). OneDrive workspaces are the **curated, durable store — not a runtime folder**. Transfers between the two go through the `cloud-sync` skill, never by hand-copying: `INPUT` and `OUTPUT` are copied in full, whatever their size or number; `PROCESS` stays local and reaches the cloud as its manifest and a recipe — how the work was done and why; possible secrets are held back until a human clears them. Agent-setup and tooling artifacts publish to the fleet hub (the synced agent-setup folder), which carries them to other machines (git transport is managed by the user, not by agents). Generated bulk — caches, envs, `node_modules`, model files, logs, version-iteration noise — belongs in `PROCESS` and never leaves the local hub.
 
-**Why (recorded 2026-08-20, per Max):** the fleet originally worked directly in OneDrive. Two failure modes forced the local-first move — ① agent work churns thousands of small files created and deleted rapidly, which OneDrive sync handles badly (frequent sync errors, conflict copies, the very problems `Check-OneDriveSyncHealth.ps1` / `Move-OneDriveGeneratedArtifacts.ps1` were built to fight), and ② at that churn rate OneDrive storage exhausts on a 1–2 year horizon (1 TB is not enough for runtime artifacts). Older workspaces built in the OneDrive-direct era are **legacy by design** — do not "fix" them onto this model retroactively; new runtime work simply starts local.
+**Why:** the fleet originally worked directly in OneDrive. Two failure modes forced the local-first move — ① agent work churns thousands of small files created and deleted rapidly, which OneDrive sync handles badly (frequent sync errors, conflict copies, the very problems `Check-OneDriveSyncHealth.ps1` / `Move-OneDriveGeneratedArtifacts.ps1` were built to fight), and ② at that churn rate OneDrive storage exhausts on a 1–2 year horizon (1 TB is not enough for runtime artifacts). Older workspaces built in the OneDrive-direct era are **legacy by design** — do not "fix" them onto this model retroactively; new runtime work simply starts local.
 
 ## Project Identity Protocol
 
@@ -158,7 +158,7 @@ Draft artifacts in writable folders are not authority. Authority changes take ef
 
 ## Rendered-Output QA Protocol
 
-Visual inspection is cheap for humans and comparatively expensive for LLM main sessions. Added 2026-07-23 per Max; premise refreshed 2026-08-20 — current frontier models handle bounded page reads reliably, so this rule is **economic routing, not a capability guard**. Canonical rationale: `14.LESSONS_LEARNED/lesson_visual-qa-task-routing_20260723_v1.md` in the fleet hub (980.agents_setup).
+Visual inspection is cheap for humans and comparatively expensive for LLM main sessions. Current frontier models handle bounded page reads reliably, so this rule is **economic routing, not a capability guard**.
 
 - Layout converges by construction (fixed table widths, hard page breaks, autofit disabled) — never by render-inspect iteration against a page-count target.
 - Page-count and text-layer checks are deterministic Code Lane work (`D0`): use `python scripts/qa_pdf_check.py <file.pdf> --pages N` where the script is present, else a pypdf/pdfinfo one-liner.
@@ -186,7 +186,7 @@ RAM is the primary operational handoff between sessions. It preserves decisions,
 
 General principle: if `ls`, `grep`, `git log`, or reading the source file can answer it, do not persist it in RAM.
 
-**Skeptical retrieval:** RAM is context, not truth. Disk is authoritative. Before acting on a RAM-stored path or reference, verify it exists. When RAM contradicts disk, disk wins. (Scope note: this rule governs paths and file state — never facts about Max's life; see Fact & Framing Protocol.)
+**Skeptical retrieval:** RAM is context, not truth. Disk is authoritative. Before acting on a RAM-stored path or reference, verify it exists. When RAM contradicts disk, disk wins. (Scope note: this rule governs paths and file state — never facts about the user's life; see Fact & Framing Protocol.)
 
 **Version triggers:** Create a new RAM version when a deliverable is completed, a strategic decision changes direction, a correction is applied, the session is ending, context is getting heavy, or the user requests it.
 

@@ -43,7 +43,7 @@ def snapshot(root):
 
 
 def assigned(name):
-    return f"{name} | worker | model-alpha | high"
+    return f"{name} | worker | fixture | high"
 
 
 @pytest.fixture
@@ -80,30 +80,30 @@ def test_preset_files_and_missing_selection(tmp_path):
 def test_eight_preset_rows_resolve_against_local_profiles_and_tables(settings_root, job_raw):
     profile("codex", "config.toml")
     profile("claude", "settings.json")
-    profile("claude-max2", "settings.json")
-    write(settings_root / "agents.txt", "# agent | cli | profile\n\naera | codex | codex\n"
-          "dea | claude | claude\ndeb | claude | claude-max2 # review profile\n")
-    write(settings_root / "models.txt", "GPT 6.2 Astra | codex | vendor-model-a\n"
-          "Precision | claude | model-beta\nReader | claude | model-gamma\n"
-          "Decision | claude | model-delta\nQC Model | codex | model-epsilon\n"
-          "Precision | codex | model-zeta # different mapping on this cli\n")
-    put("builder | aera | GPT 6.2 Astra | ultra\n"
-        "accuracy_reviewer | aera | gpt 6.2 astra | ultra\n"
-        "accuracy_reviewer | dea | Precision | medium\n"
-        "accuracy_reviewer | deb | Reader | ULTRACODE\n"
-        "cold_reviewer | dea | Precision | max\n"
-        "judge | dea | Decision | high\n"
-        "qa_qc | aera | QC Model | extra high\n"
-        "orchestrator | dea | Decision | high\n")
+    profile("claude-review", "settings.json")
+    write(settings_root / "agents.txt", "# agent | cli | profile\n\nwriter | codex | codex\n"
+          "reader | claude | claude\nalternate | claude | claude-review # review profile\n")
+    write(settings_root / "models.txt", "Writing Choice | codex | fixture-a\n"
+          "Precision | claude | fixture-b\nReader | claude | fixture-c\n"
+          "Decision | claude | fixture-d\nQC Choice | codex | fixture-e\n"
+          "Precision | codex | fixture-f # different mapping on this cli\n")
+    put("builder | writer | Writing Choice | ultra\n"
+        "accuracy_reviewer | writer | writing choice | ultra\n"
+        "accuracy_reviewer | reader | Precision | medium\n"
+        "accuracy_reviewer | alternate | Reader | ULTRACODE\n"
+        "cold_reviewer | reader | Precision | max\n"
+        "judge | reader | Decision | high\n"
+        "qa_qc | writer | QC Choice | extra high\n"
+        "orchestrator | reader | Decision | high\n")
     expected = [
-        ("builder", "aera", "codex", "codex", "vendor-model-a", "ultra"),
-        ("accuracy_reviewer", "aera", "codex", "codex", "vendor-model-a", "ultra"),
-        ("accuracy_reviewer_n2", "dea", "claude", "claude", "model-beta", "medium"),
-        ("accuracy_reviewer_n3", "deb", "claude", "claude-max2", "model-gamma", ""),
-        ("cold_reviewer", "dea", "claude", "claude", "model-beta", "max"),
-        ("judge", "dea", "claude", "claude", "model-delta", "high"),
-        ("qa_qc", "aera", "codex", "codex", "model-epsilon", "xhigh"),
-        ("orchestrator", "dea", "claude", "claude", "model-delta", "high"),
+        ("builder", "writer", "codex", "codex", "fixture-a", "ultra"),
+        ("accuracy_reviewer", "writer", "codex", "codex", "fixture-a", "ultra"),
+        ("accuracy_reviewer_n2", "reader", "claude", "claude", "fixture-b", "medium"),
+        ("accuracy_reviewer_n3", "alternate", "claude", "claude-review", "fixture-c", ""),
+        ("cold_reviewer", "reader", "claude", "claude", "fixture-b", "max"),
+        ("judge", "reader", "claude", "claude", "fixture-d", "high"),
+        ("qa_qc", "writer", "codex", "codex", "fixture-e", "xhigh"),
+        ("orchestrator", "reader", "claude", "claude", "fixture-d", "high"),
     ]
     job = validate_job({**job_raw, "preset": "preset-1"})
     assert set(job.roles) == {row[0] for row in expected} | {"auditor"}
@@ -120,8 +120,8 @@ def test_eight_preset_rows_resolve_against_local_profiles_and_tables(settings_ro
 def test_direct_profile_precedence_exact_cli_value_and_role_metadata(settings_root):
     profile("codex", "config.toml")
     write(settings_root / "agents.txt", f"codex | fake | {FAKE}\n")
-    put("\n# a comment\nstyle_checker | codex | model.alpha:2 | X-HIGH # assignment\n"
-        "researcher | | | # skip\nsource_checker | codex | model-alpha | high\n")
+    put("\n# a comment\nstyle_checker | codex | fixture.test:2 | X-HIGH # assignment\n"
+        "researcher | | | # skip\nsource_checker | codex | fixture | high\n")
     extra = {"stage": "review", "receives": ["artifact"], "hands_off_to": "judge",
              "instruction": "check style", "sandbox": "read-only", "cutoff_seconds": 30,
              "setting_sources": "", "replacement": {"seat": "replacement"}}
@@ -130,7 +130,7 @@ def test_direct_profile_precedence_exact_cli_value_and_role_metadata(settings_ro
     raw = {"roles": {"style_checker": old}}
     roles, report = presets.resolve_preset("preset-1", raw)
     assert roles["style_checker"] == {**extra, "seat": "codex-style_checker", "cli": "codex",
-                                      "profile": "codex", "model": "model.alpha:2", "effort": "xhigh"}
+                                      "profile": "codex", "model": "fixture.test:2", "effort": "xhigh"}
     assert raw["roles"]["style_checker"] == old
     assert report["roles"]["style_checker"]["line"] == 3
     assert report["skipped"] == ["researcher"]
@@ -140,16 +140,16 @@ def test_direct_profile_precedence_exact_cli_value_and_role_metadata(settings_ro
 
 @pytest.mark.parametrize(("prior", "line", "reason"), [
     ("", "builder | codex | Missing Display | high", "model"),
-    ("", "builder | absent | model-alpha | high", "agent"),
-    ("", "builder | codex | model-alpha | very high", "effort"),
-    ("", "builder | codex | model-alpha | h1gh", "effort"),
-    ("", "builder | codex | model-alpha | high!", "effort"),
-    ("", "builder | codex | model-alpha | ultracode", "ultracode"),
+    ("", "builder | absent | fixture | high", "agent"),
+    ("", "builder | codex | fixture | very high", "effort"),
+    ("", "builder | codex | fixture | h1gh", "effort"),
+    ("", "builder | codex | fixture | high!", "effort"),
+    ("", "builder | codex | fixture | ultracode", "ultracode"),
     ("", "builder | codex | | high", "partly filled"),
-    ("", "builder | codex | model-alpha | # missing effort", "partly filled"),
-    ("", "builder | codex | model-alpha", "four fields"),
-    ("builder | | |", "builder | codex | model-alpha | low", "repeated"),
-    ("", "extension | codex | model-alpha | high", "stage"),
+    ("", "builder | codex | fixture | # missing effort", "partly filled"),
+    ("", "builder | codex | fixture", "four fields"),
+    ("builder | | |", "builder | codex | fixture | low", "repeated"),
+    ("", "extension | codex | fixture | high", "stage"),
 ])
 def test_invalid_line_is_a_config_error_before_launch(prior, line, reason, tmp_path, job_raw):
     profile("codex", "config.toml")
@@ -237,18 +237,21 @@ def test_empty_required_assignment_blocks_even_with_auditor_and_researcher(launc
     roles = [*assignments, "qa_qc", "auditor", "researcher"]
     status, run, _ = launch([assigned(n) for n in roles])
     assert status == "escalated"
-    issues = read(run / "issue_ups.json")
-    assert len(issues) == 1
-    issue = issues[0]
+    issue, = read(run / "issue_ups.json")
     assert (issue["kind"], issue["reason"], issue["milestone"], issue["round"]) == ("blocked", reason, None, 0)
     assert issue["t"] and issue["decision_needed"]
-    assert reason in (run / "ESCALATION.md").read_text(encoding="utf-8")
+    lines = (run / "ESCALATION.md").read_text(encoding="utf-8").splitlines()
+    assert [line for line in lines if line.startswith("**Failure:**")] == [f"**Failure:** {reason}"]
+    process = (run / "process.md").read_text(encoding="utf-8").splitlines()
+    assert [line.partition("ESCALATED: ")[2] for line in process if "ESCALATED: " in line] == [reason]
     assert (run / "roles_resolved.json").is_file()
     assert not list((run / "calls").glob("*"))
 
 
 @pytest.mark.parametrize(("reviewers", "reason"), [
     ([], "blocked: no reviewer assigned"),
+    (["accuracy_reviewer_2"], "blocked: no reviewer assigned"),
+    (["cold_reviewer_2"], "blocked: no reviewer assigned"),
     (["accuracy_reviewer_2", "cold_reviewer_2"], PAIR_ONLY_REASON),
 ])
 def test_direct_job_missing_reviewers(job_raw, reviewers, reason):
@@ -323,8 +326,9 @@ def test_incomplete_assigned_review_set_escalates(launch):
 def test_bounded_fix_uses_every_active_accuracy_role(launch, active):
     lines = [assigned(n) for n in ("builder", "accuracy_reviewer", "accuracy_reviewer", "cold_reviewer",
                                    "accuracy_reviewer_2", "cold_reviewer_2", "judge", "qa_qc")]
-    dc = {"enabled": active, "duration": {"type": "iterations", "n": 1}}
-    status, run, _ = launch(lines, config={"double_check": dc}, scenario_args={"qa_fail_first": True})
+    dc = {"enabled": active, "start_round": 2, "duration": {"type": "iterations", "n": 1}}
+    status, run, _ = launch(lines, config={"double_check": dc, "qa_fix": True},
+                            scenario_args={"qa_fail_first": True})
     assert status == "finished"
     prompt = next((run / "calls").glob("qafix_acceptance_*.prompt.md")).read_text(encoding="utf-8")
     reviews = json.JSONDecoder().raw_decode(prompt.split("===== FIX REVIEWS =====\n")[1].lstrip())[0]
@@ -332,13 +336,17 @@ def test_bounded_fix_uses_every_active_accuracy_role(launch, active):
     if active:
         expected.append("accuracy_reviewer_2")
     assert [r["role"] for r in reviews] == expected
+    assert read(run / "double_check.json")["run_round"] == 2
+    assert not list((run / "calls").glob("qafix_r1_cold*"))
 
 
-def test_bounded_fix_without_accuracy_reviewer_escalates(launch):
+def test_bounded_fix_without_accuracy_reviewer_finishes(launch):
     lines = [assigned(n) for n in ("builder", "cold_reviewer", "judge", "qa_qc")]
-    status, run, _ = launch(lines, scenario_args={"qa_fail_first": True})
-    assert status == "escalated"
-    assert read(run / "issue_ups.json")[-1]["reason"] == "bounded fix has no accuracy reviewer assigned"
+    status, run, _ = launch(lines, config={"qa_fix": True}, scenario_args={"qa_fail_first": True})
+    assert status == "finished"
+    digest = read(run / "audit_digest.json")
+    assert digest["qa_fix"] == {"status": "skipped", "reason": "no accuracy reviewer assigned"}
+    assert digest["run_rounds"] == 1 and digest["issue_ups"] == []
     assert not (run / "artifacts/v2_a.md").exists()
 
 
@@ -346,7 +354,7 @@ def test_settings_root_and_overridden_folder_are_read_only(settings_root, tmp_pa
     external = tmp_path / "other-presets"
     monkeypatch.setenv("TIKITAKA_PRESETS_DIR", str(external))
     write(settings_root / "agents.txt", f"worker | fake | {FAKE}")
-    write(settings_root / "models.txt", "Display | codex | model-alpha")
+    write(settings_root / "models.txt", "Display | codex | fixture")
     write(settings_root / "presets/preset-1.txt", "invalid if selected")
     write(settings_root / "sessions/example.json", "{}")
     put("\n".join(assigned(n) for n in ("builder", "cold_reviewer", "judge", "qa_qc")))
@@ -406,7 +414,7 @@ def test_argv_is_recorded_before_subprocess_for_every_cli(cli, tmp_path, monkeyp
         return SimpleNamespace(returncode=0, stdout='{"result":"ok"}', stderr="")
 
     monkeypatch.setattr(seats.subprocess, "run", capture)
-    r = Role("accuracy_reviewer_n2", "seat", cli, "model-alpha", "high", extra={"script": str(FAKE)})
+    r = Role("accuracy_reviewer_n2", "seat", cli, "fixture", "high", extra={"script": str(FAKE)})
     seats.run_seat(r, prompt, out_prefix=prefix, env={})
     assert len(seen) == 1
     if cli == "codex":
