@@ -848,11 +848,16 @@ SETTINGS = Obj({}, {
     "allow_functions": Arr(FUNC_NAME, desc="a list of function names accepted for this model, e.g. [\"VLOOKUP\"]"),
 }, desc="the settings", what="settings")
 
+# v11: the layout option merge_headings (Max's "Setting": "With merge" true, "Without merge" false, the default)
+LAYOUT = Obj({}, {"merge_headings": Bool()}, desc='the layout options, {"merge_headings": true} or {"merge_headings": false},', what='layout, for example {"merge_headings": true},')
+
 SPEC = Obj(
     {"rotm_spec": Const(1, hint="write 1 (the specification format version)"), "name": MODEL_NAME,
      "title": NONEMPTY, "sheets": Arr(SHEET, min_items=1)},
     {"purpose": TEXT, "output": XLSX_NAME, "product": Enum(PRODUCTS), "settings": SETTINGS,
      "dictionary": Nullable(Str(min_len=1, desc="the path of a dictionary override file")),
+     "style": Nullable(Str(min_len=1, desc="a style name", hint="a style of the dictionary, e.g. bw")),
+     "layout": LAYOUT,
      "limitations": Arr(TEXT), "description": TEXT, "note": TEXT},
     desc="a model specification", what="the specification")
 
@@ -939,7 +944,60 @@ def _dictionary_rules(obj: dict, path: str, errs: list[SchemaError]) -> None:
         sub: list[SchemaError] = []
         DICTIONARY_PARTIAL.check(ov["set"], f"named_overrides.{name}.set", sub)
         errs.extend(sub)
+    _style_rules(obj, errs)
 
+
+# v11: what a style may change. Max's fixed points (Arial in every cell, size 8 or 9 by the existing rule) hold for
+# every style, so a style sets colours, the check and alert number formats (how a failing check shows), and per
+# cell type only font colour, bold, italic, fill and border. The sources a style cites beyond the dictionary's own
+# are listed in the style's "sources" (added to the merged dictionary's sources when the style is applied).
+STYLE_PARTS = ("colors", "number_formats", "cell_types")
+STYLE_NUMBER_FORMATS = ("check", "alert")
+STYLE_CELL_ATTRIBUTES = ("font_color", "bold", "italic", "fill", "border")
+STYLE_NAME_RE = r"^[a-z0-9][a-z0-9_]*$"   # v11b: the first character may be a digit ('365career')
+
+
+def _style_rules(obj: dict, errs: list[SchemaError]) -> None:
+    """The styles of a dictionary (v11): each set is a partial dictionary limited to STYLE_PARTS; a name or alias
+    answers to one style only (case ignored)."""
+    seen: dict[str, str] = {}
+    for name, st in (obj.get("styles") or {}).items():
+        base = f"styles.{name}"
+        st_set = st.get("set") if isinstance(st, dict) else None
+        if not isinstance(st_set, dict):
+            continue
+        sub: list[SchemaError] = []
+        DICTIONARY_PARTIAL.check(st_set, f"{base}.set", sub)
+        errs.extend(sub)
+        for part in st_set:
+            if part not in STYLE_PARTS:
+                errs.append(SchemaError(f"{base}.set.{part}", f"a style may not change '{part}'",
+                                        "a style changes colours, fills, borders, bold or italic and the check and "
+                                        "alert number formats only; the font and the sizes are fixed (Max, spec 1.2)"))
+        for key in (st_set.get("number_formats") or {}):
+            if key not in STYLE_NUMBER_FORMATS:
+                errs.append(SchemaError(f"{base}.set.number_formats.{key}", f"a style may not change the number "
+                                        f"format '{key}'", "a style may set only " + ", ".join(STYLE_NUMBER_FORMATS)))
+        for ct_name, attrs in (st_set.get("cell_types") or {}).items():
+            for attr in (attrs or {}) if isinstance(attrs, dict) else ():
+                if attr not in STYLE_CELL_ATTRIBUTES:
+                    errs.append(SchemaError(f"{base}.set.cell_types.{ct_name}.{attr}",
+                                            f"a style may not change the attribute '{attr}'",
+                                            "a style may set only " + ", ".join(STYLE_CELL_ATTRIBUTES)))
+        for word in [name] + list(st.get("aliases") or []):
+            folded = str(word).strip().casefold()
+            if folded in seen and seen[folded] != name:
+                errs.append(SchemaError(f"{base}.aliases", f"'{word}' already names the style '{seen[folded]}'",
+                                        "give every style and alias a different name"))
+            seen.setdefault(folded, name)
+
+
+STYLE = Obj({"meaning": NONEMPTY, "source": NONEMPTY,
+             "set": Obj({}, {}, extra=AnyValue(), desc="a partial dictionary")},
+            {"aliases": Arr(Str(min_len=1, desc="an alias"), unique=True), "note": TEXT,
+             "sources": MapOf(NONEMPTY, key_pattern=r"^[A-Z][A-Z0-9_]*$", key_hint="upper-case letters, e.g. PM",
+                              desc="the sources the style adds")},
+            desc="a style", what="a style")
 
 DICTIONARY = Obj(
     {"rotm_dictionary": Const(1, hint="write 1 (the dictionary format version)"),
@@ -947,7 +1005,8 @@ DICTIONARY = Obj(
                       key_hint="upper-case letters, e.g. MAX", desc="the sources"),
      **_DICT_BODY},
     {"name": TEXT, "version": TEXT, "note": TEXT,
-     "named_overrides": MapOf(NAMED_OVERRIDE, key_pattern=r"^[a-z][a-z0-9_]*$", desc="the named overrides")},
+     "named_overrides": MapOf(NAMED_OVERRIDE, key_pattern=r"^[a-z][a-z0-9_]*$", desc="the named overrides"),
+     "styles": MapOf(STYLE, key_pattern=STYLE_NAME_RE, desc="the styles (v11)")},
     rules=[_dictionary_rules], desc="a style dictionary", what="the style dictionary")
 
 DICTIONARY_PARTIAL = Obj({}, {k: n.partial() for k, n in _DICT_BODY.items()}
@@ -1002,6 +1061,11 @@ MANIFEST = Obj(
      "sheets": Arr(M_SHEET)},
     {"plugin_version": Str(), "built_at": Str(), "updated_at": Str(), "spec": Nullable(Str()),
      "spec_sha256": Nullable(SHA256), "dictionary_sha256": Nullable(SHA256), "dictionary_applied": Arr(Str()),
+     # v11: the canonical name of the style build applied (absent when none was named), and the layout option
+     # with every merged range build wrote ({"merge_headings": bool, "merged": {sheet: [range, ...]}})
+     "style": Str(pattern=STYLE_NAME_RE, desc="a style name"),
+     "layout": Obj({}, {"merge_headings": Bool(), "merged": MapOf(Arr(RANGE), desc="sheet -> merged ranges")},
+                   extra=AnyValue(), desc="the layout option", what="layout"),
      "settings": Obj({}, {}, extra=AnyValue(), desc="the settings"),
      "inputs": MapOf(REF, desc="input id -> cell"), "cells": MapOf(REF, desc="key output id -> cell"),
      "checks": Arr(M_CHECK), "master_check": Nullable(REF), "master_links": Arr(REF),

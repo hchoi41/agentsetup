@@ -92,6 +92,20 @@ FORMAT_WIDTH = {"amount": 12, "amount1": 13, "amount2": 14, "rate": 7, "rate2": 
 EMPTY_DATE_FORMATS = {"date": "date_or_empty", "datetime": "datetime_or_empty"}
 
 
+def cover_legend_text(style_name: str | None) -> str:
+    """The cover legend heading build writes (v11): "Cell types (style NAME)", or "Cell types" with no style.
+    theme computes the same text to find and rewrite it (v11b pass 3, S1)."""
+    return f"Cell types (style {style_name})" if style_name else "Cell types"
+
+
+def dictionary_line_text(data: dict, style_name: str | None, applied: list | tuple | None) -> str:
+    """The Build record's Dictionary line build writes: "<name> <version>; [style NAME; ]overrides applied: ..."
+    (v11b pass 3, S1: one function for build and theme)."""
+    return (f"{data.get('name', 'style dictionary')} {data.get('version', '')}; "
+            + (f"style {style_name}; " if style_name else "")
+            + f"overrides applied: {', '.join(applied) if applied else 'none'}")
+
+
 @dataclass
 class RefContext:
     """Where an expression sits, for placeholder resolution (design 6.6).
@@ -539,7 +553,11 @@ class _Compiler:
             self._finish_sheet(s)
         self._sparse_sheet_notes()
         self._sheets_only_notes()
-        self._text_width_notes()
+        self.merged: dict[str, list[str]] = {}
+        if self.spec.merge_headings:
+            self._merge_headings()
+        self._bands()                             # v11c (slice 2): after the merges, which a band starts after
+        self._text_width_notes()                  # v11c T4-4: after the band, whose blank cells a heading runs over
         wb.active = 0
         wb.calculation.fullCalcOnLoad = True      # Excel computes every formula when the file is opened
         wb.calculation.calcMode = "auto"
@@ -2456,7 +2474,9 @@ class _Compiler:
             self.put(name, r, FIRST_VALUE_COL, f"Arial {sh.font_size}", "label", "general", width=9)
             self._note(name, r, FIRST_VALUE_COL + 1, sh.data.get("purpose") or default_purpose.get(sh.type, ""))
         r += 2
-        self.put(name, r, LABEL_COL, "Cell types", "heading", "general", width=8)
+        # v11: the style named on the legend (only when one was named, so a build without one is as in 0.10.2)
+        legend = cover_legend_text(self.d.style_name)
+        self.put(name, r, LABEL_COL, legend, "heading", "general", width=8)
         r += 1
         for c, text in ((LABEL_COL, "Cell type"), (UNIT_COL, ""), (FIRST_VALUE_COL, "Looks like"),
                         (FIRST_VALUE_COL + 1, "Meaning")):
@@ -2471,13 +2491,11 @@ class _Compiler:
             self._note(name, r, FIRST_VALUE_COL + 1, meaning)
         r += 2
         self.put(name, r, LABEL_COL, "Build record", "heading", "general", width=8)
-        applied = ", ".join(self.d.applied) if self.d.applied else "none"
         st = self.settings
         record = [
             ("Built with", f"{common.TOOL} {common.VERSION} (rotm.py build)"),
             ("Specification", f"{self.spec.path.name}, sha256 {self.spec.sha256[:12]}"),
-            ("Dictionary", f"{self.d.data.get('name', 'style dictionary')} {self.d.data.get('version', '')}; "
-                           f"overrides applied: {applied}"),
+            ("Dictionary", dictionary_line_text(self.d.data, self.d.style_name, self.d.applied)),
             ("Rules", f"nesting depth at most {st['depth_limit']} functions; formulas of at most "
                       f"{st['length_limit']} characters (a warning above); product profile {self.spec.product}"),
             ("Values", "computed by Excel when the file is opened or by rotm.py check; build writes no values"),
@@ -2610,6 +2628,80 @@ class _Compiler:
                 f"shorten it to at most {room} characters, or move the detail into a note", sheet=sheet, cell=ref,
                 data={"path": path, "length": n, "room": room, "column_width": own, "free_cells": free,
                       "factor": factor})
+
+    def _header_run_end(self, sheet: str, row: int) -> int:
+        """The last column of the run of col_header cells that starts in column B on `row` (LABEL_COL when the
+        row holds no such run)."""
+        types = self.types.get(sheet, {})
+        if types.get((row, LABEL_COL)) != "col_header":
+            return LABEL_COL
+        c = LABEL_COL
+        while types.get((row, c + 1)) == "col_header":
+            c += 1
+        return c
+
+    def _merge_headings(self) -> None:
+        """v11 layout option merge_headings (Max's "With merge"): on every sheet except raw and helper sheets,
+        merge the sheet title (B1) across the columns of the sheet's widest block, and each heading cell in column
+        B across the columns of its block, and centre the merged text. The columns of a block are those of its
+        column-header row: the run of col_header cells that starts in column B on the row below the heading. The
+        sheet title spans to the end of the longest such run on the sheet (the checks sheet's own header row
+        included). A heading with no header row below it (the cover's Purpose, Build record and Limitations) is not
+        merged. Nothing else is merged; a merge never covers a cell build wrote. Records sheet -> ranges in
+        self.merged (the manifest's layout.merged)."""
+        from openpyxl.styles import Alignment
+        for s in self.spec.sheets:
+            if s.type in ("raw", "helpers"):
+                continue
+            name = s.name
+            ws = self.ws[name]
+            types = self.types.get(name, {})
+            header_ends = [self._header_run_end(name, r) for r in sorted({r for (r, _c) in types})]
+            widest = max(header_ends, default=LABEL_COL)
+            spans: list[tuple[int, int]] = []
+            if types.get((TITLE_ROW, LABEL_COL)) == "title":
+                spans.append((TITLE_ROW, widest))
+            for (r, c), t in sorted(types.items()):
+                if t == "heading" and c == LABEL_COL:
+                    spans.append((r, self._header_run_end(name, r + 1)))
+            for r, end in spans:
+                last = LABEL_COL
+                while last < end and (r, last + 1) not in types:
+                    last += 1                     # never across a cell build wrote
+                if last <= LABEL_COL:
+                    continue
+                rng = f"{_L(LABEL_COL)}{r}:{_L(last)}{r}"
+                cell = ws.cell(row=r, column=LABEL_COL)
+                a = cell.alignment
+                ws.merge_cells(rng)
+                cell.alignment = Alignment(horizontal="center", vertical=a.vertical, wrap_text=a.wrap_text,
+                                           indent=a.indent)
+                self.merged.setdefault(name, []).append(rng)
+
+    def _bands(self) -> None:
+        """v11c (slice 2): "a heading with a fill is a band". When the look in force gives the cell type heading a
+        fill, every heading row of a sheet (raw and helper sheets excepted, as for merges) is filled from the label
+        column to the band end with blank cells of type heading (styles.band_cells: the end of the widest
+        column-header run; on a sheet with no header run, the last column that holds a typed cell). A band cell is
+        never written over a cell build wrote. Without a heading fill (the base value, null) nothing is written."""
+        from . import styles
+        if not styles.has_band(self.d):
+            return
+        for s in self.spec.sheets:
+            if s.type in styles.BAND_SKIP_SHEET_TYPES:
+                continue
+            name = s.name
+            types = self.types.get(name, {})
+            # v11c T3-5: the coordinates the manifest will record (cells and ranges), the input theme and audit use
+            ranges = [(*common.range_bounds(rng), t) for rng, t in self._cell_type_ranges(name)]
+            typed = styles.expand_type_ranges(ranges)
+            for r, c in styles.sheet_band_cells(self.ws[name], typed, self.merged.get(name, []), self.d,
+                                                self.sizes[name], LABEL_COL):
+                if (r, c) in typed:
+                    continue
+                cell = self.ws[name].cell(row=r, column=c)
+                self.styler.apply(cell, "heading", self.sizes[name], None)
+                types[(r, c)] = "heading"
 
     def _cell_type_ranges(self, sheet: str) -> list[list[str]]:
         cells = self.types.get(sheet, {})
@@ -2763,14 +2855,21 @@ class _Compiler:
             spec_rel = spec.path.as_posix()
         settings = {k: spec.settings[k] for k in spec.settings}
         settings["product"] = spec.product
-        return {"rotm_manifest": mf.MANIFEST_VERSION, "plugin_version": common.VERSION, "built_at": common.now_iso(),
-                "spec": spec_rel, "spec_sha256": spec.sha256, "dictionary_sha256": self.d.sha256,
-                "dictionary_applied": list(self.d.applied), "workbook": spec.output.name, "settings": settings,
-                "sheets": sheets, "inputs": inputs, "cells": cells, "checks": checks,
-                "master_check": f"{q}!C{MASTER_ROW}", "master_formula": getattr(self, "master_formula", None),
-                "master_links": master_links, "cell_types": cell_types,
-                "outside_checks": [{"id": e["id"], "label": e["label"]} for e in self.outside_rows],
-                "formula_cells": self.formula_cells}
+        out = {"rotm_manifest": mf.MANIFEST_VERSION, "plugin_version": common.VERSION, "built_at": common.now_iso(),
+               "spec": spec_rel, "spec_sha256": spec.sha256, "dictionary_sha256": self.d.sha256,
+               "dictionary_applied": list(self.d.applied), "workbook": spec.output.name, "settings": settings,
+               "sheets": sheets, "inputs": inputs, "cells": cells, "checks": checks,
+               "master_check": f"{q}!C{MASTER_ROW}", "master_formula": getattr(self, "master_formula", None),
+               "master_links": master_links, "cell_types": cell_types,
+               "outside_checks": [{"id": e["id"], "label": e["label"]} for e in self.outside_rows],
+               "formula_cells": self.formula_cells}
+        # v11: written only when named or given, so a build without them writes the manifest of 0.10.2
+        if self.d.style_name:
+            out["style"] = self.d.style_name
+        if spec.merge_headings is not None:
+            out["layout"] = {"merge_headings": bool(spec.merge_headings),
+                             "merged": {k: list(v) for k, v in getattr(self, "merged", {}).items()}}
+        return out
 
 
 # ----------------------------------------------------------------------------- public functions
@@ -3450,7 +3549,8 @@ def _sync_marker_workbook(root: Path, target: Path, *, update: bool, report: Any
 
 
 def build(spec_path: str | Path, *, out: str | Path | None = None, force: bool = False, strict: bool = False,
-          capacity: dict[str, int] | None = None, power_query: bool = True, drop_hand_queries: bool = False) -> Any:
+          capacity: dict[str, int] | None = None, power_query: bool = True, drop_hand_queries: bool = False,
+          style: str | None = None, merge_headings: bool | None = None) -> Any:
     """Load the spec, compile, save the workbook (refuses to overwrite a workbook it did not build without --force),
     write the manifest, re-attach Power Query raw sheets through Excel, record the step. Returns a common.Report.
 
@@ -3458,6 +3558,11 @@ def build(spec_path: str | Path, *, out: str | Path | None = None, force: bool =
     carried over: its name, M text and table name are read through Excel before anything is written, the new
     workbook is written to a temporary file in the target's folder, the query is attached to it again, and only
     then the target, queries/<t>.hand.pq.m and the manifest (query_attach hand, no contract hash) are written.
+
+    v11: `style` (--style) names a whole look of the dictionary (it wins over the spec's "style"); an unknown name is
+    refused with the nearest name before anything is written. `merge_headings` (--merge-headings, or False for
+    --no-merge-headings) wins over the spec's layout.merge_headings; true merges the sheet titles and block headings
+    (_Compiler._merge_headings) and the manifest lists every merged range.
     Without Excel, with a text that cannot be read or an attach that fails, build refuses (exit 2) and writes
     nothing. `drop_hand_queries` (--drop-hand-queries) rebuilds those sheets as static tables instead. v8 (r7
     verdict C-sol-4): the workbook queries a hand query reads by name are carried over too, as connection-only
@@ -3471,7 +3576,7 @@ def build(spec_path: str | Path, *, out: str | Path | None = None, force: bool =
     from . import manifest as mf
     from . import modelfolder
     from . import spec as specmod
-    spec = specmod.load_spec(spec_path, require_agreed=True)
+    spec = specmod.load_spec(spec_path, require_agreed=True, style=style, merge_headings=merge_headings)
     if out is not None:
         target = common.native_path(out)
         target = Path(os.path.abspath(target))
@@ -3512,6 +3617,16 @@ def build(spec_path: str | Path, *, out: str | Path | None = None, force: bool =
     result = comp.compile()
     report = comp.report
     report.target = target.as_posix()
+    # v11 round 1 (W12): say which style and layout option were applied; nothing when neither was given
+    if spec.dictionary.style_name:
+        report.note(f"style {spec.dictionary.style_name} applied (the manifest and the cover's legend name it)")
+    if spec.merge_headings is not None:
+        merged = getattr(comp, "merged", {}) or {}
+        n = sum(len(v) for v in merged.values())
+        report.note(f"merge_headings {'on' if spec.merge_headings else 'off'}"
+                    + (f": {n} merged range{'s' if n != 1 else ''} on {len(merged)} sheet"
+                       f"{'s' if len(merged) != 1 else ''}, listed in the manifest" if spec.merge_headings else
+                       ": no heading merged"))
     carry = {} if drop_hand_queries else hand
     if carry and not power_query:
         raise _hand_refusal(carry, {t: "--no-power-query was given" for t in carry}, no_power_query=True)
@@ -3710,6 +3825,16 @@ def add_build_arguments(p: argparse.ArgumentParser) -> None:
                    help="rebuild each raw sheet loaded by a query attached by hand as a static table: the query is "
                         "removed and must be attached by hand again (without it build carries such a query over "
                         "through Excel, or refuses when Excel is not available)")
+    p.add_argument("--style", metavar="NAME",
+                   help="whole look of the dictionary: maximus (the default look), bw, candy, cfi, mckinsey or "
+                        "365career, or an alias (wins over the spec's \"style\")")
+    merge = p.add_mutually_exclusive_group()
+    merge.add_argument("--merge-headings", dest="merge_headings", action="store_const", const=True, default=None,
+                       help="merge each sheet title and block heading across its block, centred (layout option)")
+    merge.add_argument("--no-merge-headings", dest="merge_headings", action="store_const", const=False,
+                       help="merge nothing, also when the specification sets layout.merge_headings true; recorded "
+                            "in the manifest as merge_headings false. Without either option the specification "
+                            "decides, and without that nothing is merged")
     p.add_argument("--json", metavar="FILE", help="write the report as JSON ('-' = stdout)")
     p.add_argument("--quiet", action="store_true", help="print only the summary line")
 
@@ -3719,7 +3844,8 @@ def run_build(args: argparse.Namespace) -> int:
         capacity = parse_capacity(args.capacity)
         report = build(args.spec, out=args.out, force=args.force, strict=args.strict, capacity=capacity,
                        power_query=not args.no_power_query,
-                       drop_hand_queries=bool(getattr(args, "drop_hand_queries", False)))
+                       drop_hand_queries=bool(getattr(args, "drop_hand_queries", False)),
+                       style=getattr(args, "style", None), merge_headings=getattr(args, "merge_headings", None))
     except common.Refusal as exc:
         if args.json:
             rep = common.Report("build", str(args.spec), strict=bool(args.strict))

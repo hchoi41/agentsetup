@@ -29,6 +29,21 @@ command too. Then `<SKILL_DIR>/references/model-spec-format.md` (every key, plac
    Korean Excel CSVs: `--encoding cp949`.
 3. Write or change `MODEL/model.spec.json`. Start from a template when one fits (`ROTM init --list-templates`).
 4. `ROTM build MODEL --strict`.
+   - Style (v11): `--style NAME` builds in a whole look of the dictionary: `maximus` (the default look, also
+     `suit-and-tie`), `bw` (also `barebone`, `black-and-white`, `BW`), `candy`, `cfi`, `mckinsey`, `365career` (also `365careers`). It wins over
+     the specification's `"style"`. An unknown name is refused with the nearest name when one is close enough (difflib ratio 0.6 or more; the refusal also lists every style); nothing is written and the
+     earlier workbook stays as it was. Arial and sizes 8 and 9 are the same in every style. The manifest and the
+     cover's legend name the style, and the build report says which style was applied. audit reads the
+     style from the manifest. build has no `--use`: put named overrides in the model's `style_overrides.json`
+     (for example `{"rotm_dictionary_override": 1, "use": ["links_green"]}`), which build, theme and audit all read. A style is a whole look chosen by one name; a named override (`--use NAME`) changes one thing on top of it, for example `rotm.py theme <workbook> --style bw --use links_green` (theme and audit take `--use`; build has no `--use` and takes named overrides from the model's `style_overrides.json`).
+     `candy` is the look of the owner's reference workbook, read from his photos (four of its five colours are the project manager's estimates from the photos; the white of the section titles is as the photos show), with section titles in white bold text on a navy band across the sheet; any style that gives the cell type `heading` a fill draws every heading row as a band from column B to the band end of its sheet (the end of the widest column-header run, or further where a heading text that is not merged reaches further; today only `candy` does); `cfi` is measured from CFI's own workbooks and read in CFI's modelling guide, with two values the plugin chose between two measured candidates (the header rule and the title fill); `mckinsey` follows the colour words of McKinsey's own model guide and the text and rule colours of McKinsey's public report exhibits (no McKinsey workbook was measured; the shades of its yellow input fill and blue link fill and its thin grey 808080 header rule are the plugin's); `365career` is measured from the workbooks of one 365careers course, and its blue input mark comes from one model of that course. The plugin is not affiliated with CFI, McKinsey or 365careers.
+   - Merged headings (v11): `--merge-headings` (or `"layout": {"merge_headings": true}` in the
+     specification) merges the sheet title and each block heading across its block's columns and centres them;
+     raw and helper sheets are never merged, nor is a heading with no header row below it (on the cover: Purpose,
+     Build record and Limitations). `--no-merge-headings` merges nothing, also when the specification sets `merge_headings` true, and is recorded
+     in the manifest as `merge_headings` false; with neither option the specification decides, and without it
+     nothing is merged. The manifest
+     lists every merged range, and the audit accepts exactly those.
    - Build writes no defined names for any product and names each raw table `tbl_raw_<t>`. For `sheets` and `both`,
      use explicit addresses because Google Sheets cannot trace precedents and dependents through named ranges. Keep names reported as info.
      An `excel` model may keep named ranges.

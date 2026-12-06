@@ -1,8 +1,8 @@
 ---
 name: theme
-description: "Invoked by the user only as /rule-of-thumb-model:theme <workbook> [--use NAME]. Rule-of-thumb-model command: apply the style dictionary to an existing workbook without changing any value or formula."
+description: "Invoked by the user only as /rule-of-thumb-model:theme <workbook> [--style NAME] [--use NAME]. Rule-of-thumb-model command: apply the style dictionary to an existing workbook without changing any formula or value, except the two cover texts that name the style."
 disable-model-invocation: true
-argument-hint: "<workbook> [--use NAME]"
+argument-hint: "<workbook> [--style NAME] [--use NAME]"
 ---
 
 # theme: apply the style dictionary to an existing workbook (P6)
@@ -22,18 +22,40 @@ command too. Then `<SKILL_DIR>/references/style-dictionary.md` (sections 5 to 7:
 
 ## Steps
 
-1. A workbook built by `rotm.py build`: do not theme it; change the dictionary override and rebuild.
-2. See what would change: `ROTM theme <workbook> --dry-run`.
-3. Apply: `ROTM theme <workbook> --strict`. It writes `<stem>_theme.xlsx` next to the workbook; the original is not
+1. A workbook built by `rotm.py build` is restyled with `--style`: `ROTM theme <workbook> --in-place --style NAME`
+   (or change the specification's style and rebuild). Without `--style`, theme is for workbooks the plugin did
+   not build.
+2. See what would change: `ROTM theme <workbook> --style NAME --dry-run` (without `--style`, theme uses the
+   style the manifest records).
+3. Apply: `ROTM theme <workbook> --style NAME --strict`. It writes `<stem>_theme.xlsx` next to the workbook; the original is not
    changed (`--in-place` replaces it after keeping `<stem>.bak_<time>.xlsx`).
    - Default: font name, size, colour, bold, italic and fill. Also `--number-formats`, `--borders`, `--views`
      (gridlines and zoom), `--align`.
    - `--number-formats` on a workbook with a manifest gives each raw cell the number format recorded for its
      column in the raw sheet's manifest entry (`formats`, written by build), or the column type's default when
      none is recorded; the audit's `S-NUMFMT` expects the same. Without a manifest, raw cells keep their format.
-   - A named look: `--use input_blue_font` (or `input_blue_on_fill`, `links_green`, `fast_import_export`,
+   - A style, a whole look by one name (v11): `--style bw` (or `maximus`, the default look; `candy`; `cfi`; `mckinsey`;
+     `365career`; the other names `suit-and-tie`, `barebone`, `black-and-white`, `BW`, `365careers` work too). An unknown name is refused
+     with the nearest name when one is close enough (difflib ratio 0.6 or more; the refusal also lists every style) and nothing is written. Without `--style`, theme uses the style the workbook's
+     manifest records, else none. A style also writes every border and number format that any style may set
+     (for `bw`: the box around inputs, the rule under column headers and the check formats without `[Red]`),
+     with its own values or the base values it keeps, without `--borders` or `--number-formats`; so restyling a
+     `bw` build as `maximus` removes the boxes. On a built workbook theme with a style also restyles the cells build styled but left empty (the cover legend's blank header and unit cells), with the cell type the manifest records. When it cannot write them all (a check cell that holds a number
+     other than 0 or 1, or, in a workbook the plugin did not build, a check formula with no saved value that does
+     not have the form of a 0/1 flag) theme refuses, says which, and writes nothing. A formula with no saved value
+     that starts with IF, AND, OR, NOT, N or -- and holds no text is taken as a 0/1 flag without its value being
+     seen (as in 0.10.2), so it gets the check format. theme also gives the plugin's named styles ("rotm input", ...)
+     the definition a fresh build with the style gives them, and sets the two cover texts that name the style
+     (the legend heading and the Dictionary line), the only values it changes. After writing it reads the
+     result again, empty typed cells and named styles included; when anything still differs it refuses
+     (`T-STYLE-INCOMPLETE`) and writes nothing. The manifest names the style, also when no cell needed a
+     change. With no style named and none recorded in the manifest, theme keeps the rules of 0.10.2: it leaves the plugin's named styles as they are (a definition that differs from the dictionary is the warning `T-NAMED-STYLES-DIFFER`; name the style to rewrite them), writes nothing in place when no cell needs a change (`-o` gets a copy of the original), and writes the manifest only with a restyled workbook. A style is a whole look chosen by one name; a named override (`--use NAME`) changes one thing on top of it, for example `rotm.py theme <workbook> --style bw --use links_green` (theme and audit take `--use`; build has no `--use` and takes named overrides from the model's `style_overrides.json`). `candy` is the look of the owner's reference workbook, read from his photos (four of its five colours are the project manager's estimates from the photos; the white of the section titles is as the photos show), with section titles in white bold text on a navy band across the sheet; any style that gives the cell type `heading` a fill draws every heading row as a band from column B to the band end of its sheet (the end of the widest column-header run, or further where a heading text that is not merged reaches further; today only `candy` does); `cfi` is measured from CFI's own workbooks and read in CFI's modelling guide, with two values the plugin chose between two measured candidates (the header rule and the title fill); `mckinsey` follows the colour words of McKinsey's own model guide and the text and rule colours of McKinsey's public report exhibits (no McKinsey workbook was measured; the shades of its yellow input fill and blue link fill and its thin grey 808080 header rule are the plugin's); `365career` is measured from the workbooks of one 365careers course, and its blue input mark comes from one model of that course. The plugin is not affiliated with CFI, McKinsey or 365careers. (`<SKILL_DIR>/references/style-dictionary.md`, section 3a). To a look with a heading fill, theme adds the band cells a fresh build has and records them in the manifest (`T-BAND`); on a workbook without a manifest it gives headings no fill and dark text instead and warns `T-BAND-NONE`. After writing, theme checks the band with the function audit's `S-BAND` uses (a band it could not complete is `T-RESIDUAL` and, with a style, `T-STYLE-INCOMPLETE`), and its follow-up audit command includes `S-BAND`. Limit: openpyxl drops the format of the covered cells of a merged range, so a merged heading that is unmerged by hand shows its covered cells without the fill, and neither theme's check nor `S-BAND` sees it (both read the merged range the manifest records).
+   - A named override: `--use input_blue_font` (or `input_blue_on_fill`, `links_green`, `fast_import_export`,
      `unit_unfilled`, `total_grey_rule`); a project file: `--dictionary style_overrides.json`.
    - Raw sheets the classifier misses: `--raw-sheets S1,S2`.
+   - Merged cells, also on a build with merged headings: theme never merges or unmerges, and no option
+     (`--align` included) changes the alignment of a merged range. It may restyle the first cell of a merged
+     range (font, fill, border, number format) like any other cell.
 4. theme compares before and after by code and keeps queries, tables, charts, names and conditional formats. A
    workbook with parts openpyxl would drop is edited through Excel; without Excel it is refused (exit 3,
    `T-FRAGILE`) and nothing is written. Formatted text inside a cell (rich text, in shared or inline strings) is
@@ -47,10 +69,10 @@ command too. Then `<SKILL_DIR>/references/style-dictionary.md` (sections 5 to 7:
      exactly, calculated values within a relative tolerance of 1e-09; 12 cells left out of the value comparison
      because they hold a volatile function or depend on one (first: DA-DATA!B10)`.
 5. Run the follow-up audit that theme prints as the last note of its report (`follow-up audit: ...`):
-   `ROTM audit <stem>_theme.xlsx --strict --rules S-FONT,S-SIZE,S-FILL,S-FONTCOLOR,S-BOLD` with the same `--use`
-   and `--dictionary` as step 3 (and `--raw-sheets` when step 3 gave it), for example
+   `ROTM audit <stem>_theme.xlsx --strict --rules S-FONT,S-SIZE,S-FILL,S-FONTCOLOR,S-BOLD` with the same `--use` and `--dictionary` as step 3
+   (and the same `--style`, v11; for a style that sets number formats the command also runs `S-NUMFMT`) (and `--raw-sheets` when step 3 gave it), for example
    `ROTM audit <stem>_theme.xlsx --strict --rules S-FONT,S-SIZE,S-FILL,S-FONTCOLOR,S-BOLD --use input_blue_font`.
-   It should report nothing. Without the named look the audit compares the cells with the plugin dictionary and
+   It should report nothing. Without the named override the audit compares the cells with the plugin dictionary and
    reports, for example, a blue input font as `S-FONTCOLOR`.
 
 ## Exit codes

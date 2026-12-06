@@ -27,10 +27,28 @@ command too. Then `<SKILL_DIR>/references/fast-standard-rules.md` for the publis
    - `--json FILE` (or `-`) writes the report; `--rules ID,...` runs some rules only (not recorded);
      `--limit N`, `--max-length N`; `--raw-sheets S,...` names raw sheets of a workbook the plugin did not build;
      `--product excel|sheets|both`; `--no-record` writes no report into the model folder.
-   - `--use NAME` applies a named look of the style dictionary (for example `input_blue_font`; may be repeated)
-     as theme does, and combines with `--dictionary` as theme does (the named looks first, then the file). To
+   - `--use NAME` applies a named override of the style dictionary (for example `input_blue_font`; may be repeated)
+     as theme does, and combines with `--dictionary` as theme does (the named overrides first, then the file). To
      audit a workbook that theme restyled, give the same `--use` and `--dictionary` as the theme run: theme
-     prints that audit command as the last note of its report.
+     prints that audit command as the last note of its report. build takes its named overrides from the
+     model's `style_overrides.json`, which audit reads too, so a build needs no `--use` here.
+   - `--style NAME` (v11) compares with a style, a whole look of the dictionary (`maximus`, `bw`, `candy`, `cfi`,
+     `mckinsey`, `365career`, or another name of one); without it the audit uses the style the manifest records, so a styled
+     build needs no option. An unknown name is refused with the nearest name when one is close enough (difflib ratio 0.6 or more; the refusal also lists every style). A style is a whole look chosen by one name; a named override (`--use NAME`) changes one thing on top of it, for example `rotm.py theme <workbook> --style bw --use links_green` (theme and audit take `--use`; build has no `--use` and takes named overrides from the model's `style_overrides.json`). `candy` is the look of the owner's reference workbook, read from his photos (four of its five colours are the project manager's estimates from the photos; the white of the section titles is as the photos show), with section titles in white bold text on a navy band across the sheet; any style that gives the cell type `heading` a fill draws every heading row as a band from column B to the band end of its sheet (the end of the widest column-header run, or further where a heading text that is not merged reaches further; today only `candy` does); `cfi` is measured from CFI's own workbooks and read in CFI's modelling guide, with two values the plugin chose between two measured candidates (the header rule and the title fill); `mckinsey` follows the colour words of McKinsey's own model guide and the text and rule colours of McKinsey's public report exhibits (no McKinsey workbook was measured; the shades of its yellow input fill and blue link fill and its thin grey 808080 header rule are the plugin's); `365career` is measured from the workbooks of one 365careers course, and its blue input mark comes from one model of that course. The plugin is not affiliated with CFI, McKinsey or 365careers.
+   - `W-STYLE-HASH` (v11, a warning): only for a workbook whose manifest names a style, and only when the audit
+     uses that style with no `--use` and no `--dictionary` (another `--style`, a `--use` or a `--dictionary` changes
+     the dictionary on purpose, so nothing is compared). The manifest's
+     `dictionary_sha256` is compared with that style's hash in the current dictionary; when they differ, the
+     dictionary the workbook was built with differs from the current one for that style (the style's own values
+     or the base values it keeps). Rebuild it, or restyle it with theme. A workbook with
+     no style in its manifest is not compared.
+   - Merged headings (v11): a build with the layout option `merge_headings` lists its merged ranges in the
+     manifest (`layout.merged`). The audit accepts a listed range only if it is one row, starts at a title or
+     heading cell build wrote and covers no formula or typed value beyond its first cell; any other merged
+     range gives `S-MERGED` (a raw sheet: `R-MERGED`).
+   - Bands (v11c): with a look whose heading has a fill (`candy`), a heading row whose band cells (column B to the end
+     of the band end of the sheet) are missing or not filled gives `S-BAND`. A solid white heading fill counts as
+     a fill here (S-FILL reads white as no fill). theme checks its result with the same function. Limit: openpyxl drops the format of the covered cells of a merged range, so a merged heading that is unmerged by hand shows its covered cells without the fill, and neither theme's check nor `S-BAND` sees it (both read the merged range the manifest records).
 2. Read each finding: rule id, sheet and cell (or the first cells and a count), the message and the fix. For
    `F-DEPTH` the fix names the part to move into a helper (`references/helper-patterns.md`).
 3. Rules: F- formulas (depth, length, typed numbers, nested IF, refused, flagged, unknown and volatile functions,

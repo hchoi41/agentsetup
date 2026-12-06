@@ -1087,3 +1087,43 @@ def test_foreign_workbooks_through_the_command_line(foreign_dir: Path, tmp_path:
         assert proc.returncode in (0, 1), (src.name, proc.stderr[-500:])
         assert "Traceback" not in proc.stderr
         assert json.loads(proc.stdout)["command"] == "audit"
+
+
+def test_a_styled_build_with_another_dictionary_hash_gives_w_style_hash(tmp_path: Path) -> None:
+    """v11 round 1 (W3): only a workbook whose manifest names a style compares the manifest's dictionary_sha256
+    with the style's current hash; "W-STYLE-HASH" names the style. A workbook with no style is not compared."""
+    import os
+    example = SCRIPTS.parent / "examples" / "sales_vs_target"
+    env = dict(os.environ, ROTM_EXAMPLE_ROOTS=str(tmp_path), ROTM_NO_EXCEL="1", PYTHONUTF8="1")
+    run = lambda *a: subprocess.run([sys.executable, "-P", "-X", "utf8", "-B", str(SCRIPTS / "rotm.py"), *a],  # noqa: E731
+                                    capture_output=True, text=True, encoding="utf-8", env=env, timeout=600)
+    seen = {}
+    for name, extra in (("styled", ["--style", "bw"]), ("plain", [])):
+        dest = tmp_path / name
+        shutil.copytree(example, dest, ignore=shutil.ignore_patterns("__pycache__", "reports"))
+        assert run("build", str(dest), "--force", "--no-power-query", "--quiet", *extra).returncode == 0
+        man = dest / "model.manifest.json"
+        data = json.loads(man.read_text(encoding="utf-8"))
+        data["dictionary_sha256"] = "0" * 64
+        man.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        seen[name] = run("audit", str(dest), "--strict", "--no-record")
+    assert seen["styled"].returncode == 1 and "W-STYLE-HASH" in seen["styled"].stdout
+    assert "'bw'" in seen["styled"].stdout
+    assert "W-STYLE-HASH" not in seen["plain"].stdout
+
+
+def test_s_band_reports_a_band_cell_without_the_heading_fill(tmp_path: Path) -> None:
+    """v11c slice 2: with a look whose heading has a fill (candy), a band cell that lost its fill is "S-BAND"; the
+    fresh build has none. (test_v11_styles.py tests a missing band cell too.)"""
+    import openpyxl
+    from openpyxl.styles import PatternFill
+    from test_v11_styles import _band_cells_of, _build, _copy_example, _env, _rotm
+    dest = _copy_example(tmp_path)
+    assert _build(dest, "--style", "candy").returncode == 0
+    assert "S-BAND" not in _rotm("audit", str(dest), "--rules", "S-BAND", env=_env(tmp_path)).stdout
+    s, r, c = _band_cells_of(dest)[0]
+    wb = openpyxl.load_workbook(dest / "model.xlsx")
+    wb[s].cell(row=r, column=c).fill = PatternFill()
+    wb.save(dest / "model.xlsx")
+    res = _rotm("audit", str(dest), "--rules", "S-BAND", env=_env(tmp_path))
+    assert "S-BAND" in res.stdout and f"heading row {r}" in res.stdout, res.stdout[-2000:]

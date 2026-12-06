@@ -427,6 +427,198 @@ def register_named_styles(wb: Any, dictionary: Any, *, size: int | None = None) 
     return out
 
 
+BAND_LABEL_COL = 2                       # build.LABEL_COL (column B)
+BAND_SKIP_SHEET_TYPES = ("raw", "helpers")  # as the merge rule (build._merge_headings)
+
+
+def has_band(dictionary: Any) -> bool:
+    """v11c (slice 2): "a heading with a fill is a band". True when the look in force gives the cell type
+    heading a fill (the merged dictionary value cell_types.heading.fill); no new key. The base value is null."""
+    data = getattr(dictionary, "data", dictionary) or {}
+    leaf = ((data.get("cell_types") or {}).get("heading") or {}).get("fill")
+    value = leaf.get("value") if isinstance(leaf, dict) else leaf
+    return value is not None
+
+
+def without_band(dictionary: Any) -> Any:
+    """v11c (slice 2): the same look with the heading's band taken out, for a workbook where no band can be placed
+    (theme on a workbook without a manifest): heading gets no fill and the base dictionary's heading font colour,
+    so its text is never white on white. Everything else, the hash and the style name included, is kept."""
+    import copy
+    import dataclasses
+
+    from . import dictionary as dmod
+    base = dmod.load_dictionary().data["cell_types"]["heading"]["font_color"]
+    data = copy.deepcopy(dictionary.data)
+    heading = data["cell_types"]["heading"]
+    heading["fill"] = {"value": None, "source": "v11c: no band can be placed (no manifest)"}
+    heading["font_color"] = dict(base)
+    colors = data["colors"]
+    if base["value"] is not None and base["value"] not in colors:
+        colors[base["value"]] = dmod.load_dictionary().data["colors"][base["value"]]
+    return dataclasses.replace(dictionary, data=data, _cache={})
+
+
+# v11c T4-1: an upper bound of a heading's width, for the band only (no other width estimate of build uses it).
+# Each character counts at the advance of the widest glyph of its class, in ems of the font size, measured from the
+# font files of Windows 11 (fontTools, hmtx advance / unitsPerEm, over every mapped character of the class):
+# - narrow (every character that unicodedata.east_asian_width does not call W or F): 1.52 em. The widest such glyph of
+#   Arial Bold is 1.513 em (U+FB17), of Arial 1.464 em (U+FDFD); bold 'W' is 0.944 em.
+# - wide (W or F: Hangul, CJK ideographs, kana, full-width forms): 1.1 em. Excel draws them from a fallback font;
+#   the widest glyph is 1.000 em in Malgun Gothic, Gulim, Yu Gothic Bold and MS Gothic, 1.004 em in Malgun Gothic
+#   Bold and 1.023 em in Microsoft YaHei Bold; the rest covers a bold drawn by thickening the regular glyph.
+# One column-width unit is taken as 7 pixels, the widest digit of the Normal font Arial 9 at 96 dpi (Excel draws a
+# column of width w at 7w + 5 pixels, so the band is never narrower than this sum); a point is 96/72 pixels. A
+# margin of one column unit covers the cell padding. The bound is far above the width of ordinary text: the band
+# runs on past it, which does no harm; a band shorter than its text would leave white text on a white cell.
+BAND_EM_NARROW = 1.52
+BAND_EM_WIDE = 1.1
+BAND_UNIT_PX = 7.0
+BAND_MARGIN_UNITS = 1.0
+
+
+def band_text_bound(text: Any, size: Any) -> float:
+    """v11c T4-1: an upper bound of the width of `text` at font size `size` (points), bold or not, in Excel's
+    column-width units (BAND_EM_NARROW, BAND_EM_WIDE, BAND_UNIT_PX, BAND_MARGIN_UNITS)."""
+    import unicodedata
+    try:
+        px_per_em = float(size) * 96.0 / 72.0
+    except (TypeError, ValueError):
+        px_per_em = 12.0
+    ems = sum(BAND_EM_WIDE if unicodedata.east_asian_width(ch) in "WF" else BAND_EM_NARROW for ch in str(text or ""))
+    return ems * px_per_em / BAND_UNIT_PX + BAND_MARGIN_UNITS
+
+
+def heading_reach(text: Any, label_col: int, width_of: Any, size: Any, bold: bool,
+                  last_col: int = 16384) -> int:
+    """v11c T3-2, T4-1: the last column a heading text in `label_col` can reach when it runs over the empty cells to
+    its right: the first column at which the widths of the columns from `label_col` hold the upper bound of the
+    text's width (band_text_bound; `bold` does not change the bound). `width_of(col)` gives a column's width in
+    Excel's unit."""
+    need = band_text_bound(text, size)
+    total, col = 0.0, label_col
+    while True:
+        total += float(width_of(col))
+        if total >= need or col >= last_col:
+            return col
+        col += 1
+
+
+def band_cells(types: dict[tuple[int, int], str], merged: Sequence[str] = (),
+               label_col: int = BAND_LABEL_COL, reach: dict[int, int] | None = None) -> list[tuple[int, int]]:
+    """v11c (slice 2; T3-2, T3-5, T3-7): the band cells of one sheet, as (row, col), for a look whose heading has a
+    fill. `types`: (row, col) -> cell type of every coordinate build typed (the manifest's cell types, expanded);
+    `merged`: the sheet's merged ranges (the manifest's layout.merged); `reach`: row -> the last column the text of
+    the heading in that row reaches (heading_reach), for the headings that are not merged.
+    - Band end, one per sheet: the later of the end of the widest column-header run on the sheet (a run of
+      col_header cells starting in the label column; build._merge_headings calls it `widest`) and the column the
+      longest unmerged heading text reaches. A merged heading's text stays inside its merged range.
+    - Each heading in the label column is banded from the column after the last column it occupies (its own cell,
+      or its merged range) to the band end. A coordinate typed heading counts as band; the band stops before the
+      first cell of another type (a cell build wrote is never covered, and Excel stops the text there).
+    Returns every band coordinate, those already typed heading included."""
+    from . import common
+
+    def run_end(row: int) -> int:
+        if types.get((row, label_col)) != "col_header":
+            return label_col
+        c = label_col
+        while types.get((row, c + 1)) == "col_header":
+            c += 1
+        return c
+
+    merged_end: dict[int, int] = {}
+    for rng in merged or ():
+        c1, r1, c2, r2 = common.range_bounds(rng)
+        if c1 == label_col and r1 == r2:
+            merged_end[r1] = c2
+    heads = sorted(r for (r, c), t in types.items() if t == "heading" and c == label_col)
+    end = max((run_end(r) for r in {r for (r, _c) in types}), default=label_col)
+    end = max([end] + [(reach or {}).get(r, label_col) for r in heads if r not in merged_end])
+    out: list[tuple[int, int]] = []
+    for r in heads:
+        col = merged_end.get(r, label_col) + 1
+        while col <= end and types.get((r, col), "heading") == "heading":
+            out.append((r, col))
+            col += 1
+    return out
+
+
+def sheet_band_cells(ws: Any, types: dict[tuple[int, int], str], merged: Sequence[str], dictionary: Any,
+                     sheet_size: int, label_col: int = BAND_LABEL_COL) -> list[tuple[int, int]]:
+    """v11c T3-5: the band cells of an openpyxl sheet, the one function build, theme and audit call: the heading
+    texts are read from the sheet and their reach from its column widths, at the heading's size and weight in
+    `dictionary` (the look the band is drawn in)."""
+    from . import build
+    st = dictionary.style("heading")
+    size = dictionary.size_for("heading", sheet_size)
+    reach = {}
+    for (r, c), t in types.items():
+        if t == "heading" and c == label_col:
+            cell = ws._cells.get((r, c))
+            if cell is not None and isinstance(cell.value, str) and cell.value:
+                reach[r] = heading_reach(cell.value, label_col, lambda col: build._column_width(ws, col), size,
+                                         st.bold)
+    return band_cells(types, merged, label_col, reach)
+
+
+def expand_type_ranges(ranges: Sequence[tuple[int, int, int, int, str]]) -> dict[tuple[int, int], str]:
+    """(c1, r1, c2, r2, type) ranges (manifest.cell_type_ranges) -> (row, col) -> type; later ranges win."""
+    out: dict[tuple[int, int], str] = {}
+    for c1, r1, c2, r2, t in ranges:
+        for r in range(r1, r2 + 1):
+            for c in range(c1, c2 + 1):
+                out[(r, c)] = t
+    return out
+
+
+def _color_signature(color: Any) -> Any:
+    """An openpyxl Color as a comparable value: RRGGBB for an RGB colour, ("theme", index, tint) for a theme
+    colour, ("indexed", n) for an indexed one; None for no colour."""
+    if color is None:
+        return None
+    kind = getattr(color, "type", None)
+    if kind == "theme":
+        return ("theme", color.theme, round(float(color.tint or 0.0), 6))
+    if kind == "indexed":
+        return ("indexed", color.indexed)
+    rgb = getattr(color, "rgb", None)
+    return str(rgb)[-6:].upper() if isinstance(rgb, str) else None
+
+
+def named_style_signature(ns: Any) -> tuple[Any, ...]:
+    """v11b fix pass (F1): what a named style looks like, as a comparable value (font name, size, bold, italic,
+    colour; fill; the four border sides; number format; horizontal alignment and wrap; locking)."""
+    f, fill, b, al = ns.font, ns.fill, ns.border, ns.alignment
+    font = ((f.name, float(f.sz) if f.sz is not None else None, bool(f.b), bool(f.i), _color_signature(f.color))
+            if f is not None else None)
+    fl = (fill.fill_type, _color_signature(fill.fgColor)) if getattr(fill, "fill_type", None) else None
+    # v11b pass 2 (R2): a valid named style may have no entry for a side it does not draw
+    side_objs = [getattr(b, s, None) if b is not None else None for s in SIDES]
+    sides = tuple((None, None) if x is None or x.style is None else (x.style, _color_signature(x.color))
+                  for x in side_objs)
+    align = (al.horizontal, bool(al.wrapText)) if al is not None else (None, False)
+    return (font, fl, sides, ns.number_format or "General", align,
+            bool(ns.protection.locked) if ns.protection is not None else True)
+
+
+def named_style_differences(wb: Any, dictionary: Any) -> dict[str, Any]:
+    """v11b fix pass (F1): the plugin's named styles ("rotm input", ...) of an openpyxl workbook whose definition
+    differs from the one a fresh build with `dictionary` registers; returns name -> the expected NamedStyle.
+    Named styles of cell types the dictionary does not have, and other named styles, are not looked at."""
+    base = int(dictionary.sizes["spaced"])
+    types = {named_style_name(t): t for t in dictionary.cell_types()}
+    out: dict[str, Any] = {}
+    for ns in wb._named_styles:
+        ctype = types.get(ns.name)
+        if ctype is None:
+            continue
+        want = _named_style(dictionary, ctype, base)
+        if named_style_signature(ns) != named_style_signature(want):
+            out[ns.name] = want
+    return out
+
+
 def set_default_font(wb: Any, dictionary: Any, *, size: int | None = None) -> None:
     """Make the workbook's default font (the Normal style, used by empty cells and by Excel's column-width unit)
     the dictionary font at `size` (default 9) (SYNTHESIS D8: "set the workbook's Normal style to Arial 9").
@@ -538,8 +730,44 @@ def dictionary_markdown(data: dict[str, Any]) -> str:
             for attr, leaf in attrs.items():
                 changes.append(f"{ct_name}.{attr} = {_show(attr, leaf['value'], data)}")
         lines.append(f"| {name} | {_md(ov['meaning'])}: {_md('; '.join(changes))} | {_md(ov['source'])} |")
+    lines += _styles_markdown(data)
     lines += ["", GENERATED_END]
     return "\n".join(lines) + "\n"
+
+
+def _styles_markdown(data: dict[str, Any]) -> list[str]:
+    """v11: one table per style: its aliases, meaning, sources and every value it changes, with the source."""
+    styles = data.get("styles") or {}
+    if not styles:
+        return []
+    lines = ["", "### Styles", "",
+             "Each style is applied on top of the plugin dictionary, before `--use` and the project override file. "
+             "A value the style does not list is the value in the tables above.", ""]
+    for name, st in styles.items():
+        view = {**data, "colors": {**data.get("colors", {}), **(st["set"].get("colors") or {})},
+                "number_formats": {**data.get("number_formats", {}), **(st["set"].get("number_formats") or {})}}
+        aliases = ", ".join(f"`{a}`" for a in st.get("aliases") or []) or "none"
+        lines += [f"#### {name}", "", f"- Aliases: {aliases}", f"- What it is: {_md(st['meaning'])}",
+                  f"- Source: {_md(st['source'])}"]
+        if st.get("note"):
+            lines.append(f"- Note: {_md(st['note'])}")
+        for key, text in (st.get("sources") or {}).items():
+            lines.append(f"- Source key {key}: {_md(text)}")
+        rows = []
+        for k, leaf in (st["set"].get("colors") or {}).items():
+            rows.append(f"| colors.{k} | {leaf['value']} | {_md(leaf['source'])} |")
+        for k, leaf in (st["set"].get("number_formats") or {}).items():
+            rows.append(f"| number_formats.{k} | `{_md(leaf['value'])}` | {_md(leaf['source'])} |")
+        for ct_name, attrs in (st["set"].get("cell_types") or {}).items():
+            for attr, leaf in attrs.items():
+                rows.append(f"| {ct_name}.{attr} | {_md(_show(attr, leaf['value'], view))} | {_md(leaf['source'])} |")
+        lines.append("")
+        if rows:
+            lines += ["| Value | Set to | Source |", "| --- | --- | --- |"] + rows
+        else:
+            lines.append("It changes no value: it is the look of the tables above.")
+        lines.append("")
+    return lines[:-1]
 
 
 def reference_path() -> Any:

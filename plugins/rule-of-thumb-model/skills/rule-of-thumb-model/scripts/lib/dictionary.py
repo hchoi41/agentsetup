@@ -10,6 +10,16 @@ The plugin's own file is never edited for a project.
 
 A leaf {"value": ..., "source": ...} is replaced as a whole by an override (a border given in an override
 replaces the border; it is not merged side by side).
+
+v11 (0.11.0): whole-look styles. The dictionary's part "styles" holds named bundles of overrides ("maximus",
+"bw", "candy", "cfi", "mckinsey" and, from v11b, "365career"), each with its aliases; a style name is lower-case
+letters, digits and "_", and may start with a digit. A style is chosen by one name (`style`), resolved
+without regard to case through the canonical names and the aliases (an unknown name is refused with the nearest
+name), and applied right after the plugin dictionary: plugin dictionary, then the style, then the named
+overrides of `use`, then the override file. A style changes colours, fills, borders, bold and italic, and the
+check and alert number formats (how inputs, links and failing checks are marked); never the font or the sizes
+(schemas: _style_rules). The canonical hash `sha256` covers the look and leaves the catalogue of styles out, so
+the plugin dictionary alone hashes as it did in 0.10.2.
 """
 from __future__ import annotations
 
@@ -59,7 +69,8 @@ class Dictionary:
     font_name: str
     sizes: dict[str, int]              # {"dense": 8, "spaced": 9}
     applied: list[str] = field(default_factory=list)   # named overrides and override files applied, in order
-    sha256: str = ""                   # canonical hash of `data`
+    sha256: str = ""                   # canonical hash of `data` without its catalogue of styles (look_hash)
+    style_name: str | None = None      # v11: the canonical name of the style applied, None when none was named
     _cache: dict[str, CellStyle] = field(default_factory=dict, repr=False, compare=False)
 
     # -- lookups
@@ -186,6 +197,10 @@ class Dictionary:
     def named_overrides(self) -> list[str]:
         return list(self.data.get("named_overrides", {}))
 
+    def style_names(self) -> list[str]:
+        """The canonical names of the styles (v11)."""
+        return list(self.data.get("styles", {}))
+
     def source(self, dotted: str) -> str | None:
         """The source text of a leaf, by dotted path, e.g. 'cell_types.input.fill'."""
         node: Any = self.data
@@ -220,15 +235,73 @@ def _apply_named(data: dict[str, Any], name: str, origin: str) -> dict[str, Any]
     return merge(data, named[name]["set"])
 
 
+def style_aliases(data: dict[str, Any]) -> dict[str, str]:
+    """Every name a style answers to, folded to lower case, -> its canonical name (v11): each canonical name and
+    each alias."""
+    out: dict[str, str] = {}
+    for name, st in (data.get("styles") or {}).items():
+        out[name.casefold()] = name
+        for alias in st.get("aliases", []) or []:
+            out[str(alias).strip().casefold()] = name
+    return out
+
+
+def resolve_style(data: dict[str, Any], name: str, origin: str = "--style") -> str:
+    """The canonical name of style `name` (case ignored; an alias resolves to its canonical name). An unknown name
+    is refused (common.Refusal) with the nearest name, as an unknown named override is."""
+    from . import common, schemas
+    names = style_aliases(data)
+    key = str(name).strip().casefold()
+    if key in names:
+        return names[key]
+    canonical = list((data.get("styles") or {}))
+    near = schemas.nearest(key, list(names))
+    near_name = names[near] if near else None
+    shown = f"'{near}'" + (f" (style {near_name})" if near_name and near_name != near else "") if near else ""
+    raise common.Refusal(f"{origin}: style '{name}' is not in the dictionary"
+                         + (f"; did you mean {shown}?" if near else ""),
+                         fix=("use one of: " + ", ".join(canonical)) if canonical else "remove it")
+
+
+def _cited_keys(node: Any, keys: set[str]) -> set[str]:
+    """The keys of `keys` that the source of some leaf under `node` names."""
+    out: set[str] = set()
+    if _is_leaf(node):
+        return keys & set(re.findall(r"[A-Za-z0-9_]+", str(node["source"])))
+    if isinstance(node, dict):
+        for child in node.values():
+            out |= _cited_keys(child, keys)
+    return out
+
+
+def look_hash(data: dict[str, Any]) -> str:
+    """The canonical hash of a merged dictionary without its catalogue of styles (v11): the styles are choices,
+    not part of the look, so the plugin dictionary alone keeps the hash it had before styles existed."""
+    from . import common
+    return common.canonical_hash({k: v for k, v in data.items() if k != "styles"})
+
+
 def load_dictionary(override: str | Path | None = None, *, use: Sequence[str] = (),
-                    base: str | Path | None = None) -> Dictionary:
-    """The plugin dictionary (or `base`), then the named overrides in `use`, then the override file.
-    Validates every layer (schema "dictionary" / "dictionary_override"); raises common.Refusal."""
+                    base: str | Path | None = None, style: str | None = None) -> Dictionary:
+    """The plugin dictionary (or `base`), then the style (v11), then the named overrides in `use`, then the
+    override file. Validates every layer (schema "dictionary" / "dictionary_override"); raises common.Refusal.
+    `style` is a canonical name or an alias; None applies no style (the plugin dictionary's own look, which is the
+    look of the style 'maximus')."""
     from . import common, schemas
     base_path = common.native_path(base) if base else default_path()
     data = common.load_json_file(base_path, "style dictionary")
     schemas.require_valid(data, "dictionary", base_path.name)
     applied: list[str] = []
+    style_name: str | None = None
+    if style is not None and str(style).strip():
+        style_name = resolve_style(data, str(style))
+        st = data["styles"][style_name]
+        data = merge(data, st["set"])
+        cited = _cited_keys(st["set"], set(st.get("sources") or {}))
+        if cited:
+            # the style's own sources that its values cite (none for maximus, whose set is empty, so the merged
+            # dictionary of maximus is the plugin dictionary and keeps its hash)
+            data["sources"] = {**data["sources"], **{k: st["sources"][k] for k in sorted(cited)}}
     for name in use:
         data = _apply_named(data, name, "--use")
         applied.append(name)
@@ -242,16 +315,17 @@ def load_dictionary(override: str | Path | None = None, *, use: Sequence[str] = 
         if ov.get("set"):
             data = merge(data, ov["set"])
             applied.append(op.name)
-    if applied:
+    if applied or style_name:
         errs = schemas.validate(data, "dictionary")
         if errs:
-            raise common.Refusal(f"the style dictionary after applying {', '.join(applied)} is not valid "
+            layers = ([f"style {style_name}"] if style_name else []) + applied
+            raise common.Refusal(f"the style dictionary after applying {', '.join(layers)} is not valid "
                                  f"({len(errs)} problem{'s' if len(errs) != 1 else ''})",
                                  details=[e.line() for e in errs],
                                  fix="change the override so that every key it names exists in the dictionary")
     return Dictionary(data=data, path=base_path, font_name=str(data["font"]["value"]),
                       sizes={k: int(v["value"]) for k, v in data["sizes"].items()}, applied=applied,
-                      sha256=common.canonical_hash(data))
+                      sha256=look_hash(data), style_name=style_name)
 
 
 def find_override(model_root: str | Path) -> Path | None:
@@ -261,9 +335,10 @@ def find_override(model_root: str | Path) -> Path | None:
 
 
 def load_for_model(model_root: str | Path | None, *, spec_override: str | Path | None = None,
-                   use: Sequence[str] = ()) -> Dictionary:
+                   use: Sequence[str] = (), style: str | None = None) -> Dictionary:
     """The dictionary a model uses: the spec's `dictionary` path (relative to the model folder) when given,
-    else <model>/style_overrides.json when it exists, else the plugin dictionary alone."""
+    else <model>/style_overrides.json when it exists, else the plugin dictionary alone; `style` (v11: the
+    style the manifest or the specification names) is applied first."""
     from . import common
     override: Path | None = None
     if spec_override:
@@ -275,7 +350,13 @@ def load_for_model(model_root: str | Path | None, *, spec_override: str | Path |
                                      "set it to null")
     elif model_root is not None:
         override = find_override(model_root)
-    return load_dictionary(override, use=use)
+    return load_dictionary(override, use=use, style=style)
+
+
+def manifest_style(manifest: dict[str, Any] | None) -> str | None:
+    """The style a manifest records (v11), or None (a workbook built without a style, or before v11)."""
+    value = (manifest or {}).get("style") if isinstance(manifest, dict) else None
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def source_problems(data: dict[str, Any]) -> list[str]:
@@ -284,17 +365,26 @@ def source_problems(data: dict[str, Any]) -> list[str]:
     keys = set(data.get("sources", {}))
     out: list[str] = []
 
-    def walk(node: Any, path: str) -> None:
+    def walk(node: Any, path: str, known: set[str]) -> None:
         if _is_leaf(node):
             src = str(node["source"])
-            if not keys & set(re.findall(r"[A-Za-z0-9_]+", src)):
+            if not known & set(re.findall(r"[A-Za-z0-9_]+", src)):
                 out.append(f"{path}: {src}")
             return
         if isinstance(node, dict):
             for k, child in node.items():
-                if k in ("sources", "named_overrides"):
+                if k in ("sources", "named_overrides", "styles"):
                     continue
-                walk(child, f"{path}.{k}" if path else k)
+                walk(child, f"{path}.{k}" if path else k, known)
 
-    walk(data, "")
+    walk(data, "", keys)
+    # v11: a style's leaves may also name the source keys the style itself adds (styles.<name>.sources)
+    for name, st in (data.get("styles") or {}).items():
+        if not isinstance(st, dict):
+            continue
+        st_set = st.get("set") or {}
+        own = keys | set(st.get("sources") or {})
+        walk(st_set, f"styles.{name}.set", own)
+        if not own & set(re.findall(r"[A-Za-z0-9_]+", str(st.get("source", "")))):
+            out.append(f"styles.{name}.source: {st.get('source', '')}")
     return out

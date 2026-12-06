@@ -845,6 +845,9 @@ class Intended:
     new_sheets: set[str] = field(default_factory=set)
     new_rows: dict[str, tuple[int, int]] = field(default_factory=dict)   # sheet -> (first, last) new rows
     values_may_change: bool = False
+    # v11b fix pass (F2): cells whose text may change, to exactly this text and nothing else (theme --style: the
+    # two cover texts that name the style)
+    texts: dict[tuple[str, str], str] = field(default_factory=dict)
 
 
 @dataclass
@@ -1181,6 +1184,14 @@ def compare(before: Snapshot, after: Snapshot, intended: Intended, *, max_differ
                 return diffs
             continue
         is_formula = key in before.formula_cells or key in after.formula_cells
+        want_text = intended.texts.get(key)
+        if want_text is not None and not is_formula:
+            va = after.values.get(key)
+            if va != want_text:
+                if add("value", sheet, coord, before.values.get(key), va,
+                       f"{sheet}!{coord}: value changed to {_short(va)}, expected {_short(want_text)}"):
+                    return diffs
+            continue
         if is_formula and not compare_cached:
             continue
         if intended_cell and intended.values_may_change:

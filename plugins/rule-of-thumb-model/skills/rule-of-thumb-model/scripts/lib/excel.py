@@ -28,6 +28,9 @@ Operation shapes (run_job, apply_edits; checked by normalize_operations, which s
       Colours may also be "#RRGGBB" or ARGB "FFRRGGBB" (openpyxl). A border side applies to every cell of the range
       (outer edge and inside lines); on a multi-row range top and bottom share the inside lines.
   {"op": "formula", "sheet": S, "cell": "D7", "formula": "=SUM(D4:D6)", "dynamic": False}   (_xlfn. prefixes removed)
+  {"op": "named_style", "name": "rotm input", "font": ..., "fill": ..., "number_format": ..., "border": ...}
+      v11b: sets the definition of a named style of the workbook (looks as in "style"; no align); the cells that
+      use it keep their own formats.
   {"op": "value", "sheet": S, "cell": "D7", "value": text | number | bool | date | None (clears)}
       Text Excel would convert (leading zeros, a number, a date, TRUE, a leading - + @) is written as text.
   {"op": "fill_down", "sheet": S, "from_row": 601, "to_row": 900, "first_col": "A", "last_col": "H"}
@@ -101,7 +104,8 @@ EXCEL_SUFFIXES = {".xlsx": 51, ".xlsm": 52, ".xlsb": 50, ".xls": 56}   # Excel F
 MACRO_SUFFIXES = {".xlsm", ".xlsb", ".xls"}
 
 READ_OPS = ("recalc", "read", "errors", "inventory", "render", "sleep")
-EDIT_OPS = ("style", "formula", "value", "fill_down", "add_sheet", "clear", "pq_attach", "pq_add_query", "pq_refresh")
+EDIT_OPS = ("style", "formula", "value", "fill_down", "add_sheet", "clear", "pq_attach", "pq_add_query", "pq_refresh",
+            "named_style")
 OPS = READ_OPS + EDIT_OPS
 
 _CREATE_NO_WINDOW = 0x08000000
@@ -802,7 +806,7 @@ def raw_formats(workbook: str | Path, *, sheets: Sequence[str] = ()) -> dict[str
                 except (OSError, ValueError, AttributeError):
                     spec_dict = None
                 break
-    d = dmod.load_for_model(root, spec_override=spec_dict)
+    d = dmod.load_for_model(root, spec_override=spec_dict, style=dmod.manifest_style(data))   # v11
     cell_attrs = ("font_name", "font_size", "font_color", "bold", "italic", "fill", "number_format", "align")
     out: dict[str, Any] = {}
     for e in entries:
@@ -883,6 +887,15 @@ def normalize_operations(operations: Sequence[dict[str, Any]]) -> list[dict[str,
             o.update(_look(op, i, name))
             if len(o) <= 3:
                 raise _bad(i, name, "give at least one of font, fill, number_format, border, align")
+        elif name == "named_style":
+            # v11b fix pass (F1): the definition of a named style of the workbook (font, fill, number format,
+            # border); a name the workbook does not hold fails the job
+            style_name = op.get("name")
+            if not isinstance(style_name, str) or not style_name:
+                raise _bad(i, name, "give 'name' (the named style, e.g. 'rotm input')")
+            o["name"] = style_name
+            o.update(_look(op, i, name))
+            o.pop("align", None)
         elif name == "formula":
             cell = str(op.get("cell", "")).replace("$", "")
             if not _ADDR.match(cell):

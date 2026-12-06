@@ -3066,7 +3066,7 @@ def _model_dictionary(root: Path, man: dict[str, Any]) -> Any:
             spec_dict = (common.read_json(root / str(spec_name)) or {}).get("dictionary")
         except (OSError, ValueError, AttributeError):
             spec_dict = None
-    return dmod.load_for_model(root, spec_override=spec_dict)
+    return dmod.load_for_model(root, spec_override=spec_dict, style=dmod.manifest_style(man))   # v11
 
 
 def _seed_look(dictionary: Any, fmt: str, size: int) -> dict[str, Any]:

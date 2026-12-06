@@ -108,6 +108,11 @@ class Spec:
     helper_columns: dict[str, list[str]] = field(default_factory=dict)  # table -> every helper column name
     block_checks: dict[str, list[str]] = field(default_factory=dict)    # block id -> check ids naming it
     notes: list[str] = field(default_factory=list)                      # what the loader could not check
+    # v11: the canonical style name (--style, else the spec's "style"; None when neither names one) and the layout
+    # option merge_headings (--merge-headings / --no-merge-headings, else the spec's "layout"; None when neither
+    # gives it, which builds as false)
+    style: str | None = None
+    merge_headings: bool | None = None
 
     def sheet(self, name: str) -> SheetSpec | None:
         for s in self.sheets:
@@ -263,10 +268,13 @@ def example_channel_allowed(root: str | Path) -> bool:
 
 
 def load_spec(path: str | Path, *, require_agreed: bool = True,
-              cli_settings: dict[str, Any] | None = None) -> Spec:
+              cli_settings: dict[str, Any] | None = None, style: str | None = None,
+              merge_headings: bool | None = None) -> Spec:
     """Parse, validate and resolve a spec; raises common.Refusal listing every problem with its JSON path.
     `path` may be the spec file or its model folder. With `require_agreed`, every raw table's contract must be
-    agreed (channel "example" only inside SKILL or PLUGIN, design 5)."""
+    agreed (channel "example" only inside SKILL or PLUGIN, design 5). v11: `style` (--style) wins over the spec's
+    "style"; `merge_headings` (--merge-headings / --no-merge-headings) wins over the spec's layout.merge_headings.
+    An unknown style is refused with the nearest name before anything is built."""
     from . import common, dictionary as dictmod, schemas
     p = common.native_path(path)
     if p.is_dir():
@@ -275,11 +283,20 @@ def load_spec(path: str | Path, *, require_agreed: bool = True,
     data = common.load_json_file(p, "model specification")
     schemas.require_valid(data, "spec", p.name)
     root = p.parent
-    dictionary = dictmod.load_for_model(root, spec_override=data.get("dictionary"))
+    style_name = style if style is not None and str(style).strip() else data.get("style")
+    if data.get("style") is not None:
+        # the spec's own "style" is always checked (v11 round 1, W9), also when --style overrides it: an unknown
+        # name is refused naming the key it came from
+        dictmod.resolve_style(common.load_json_file(dictmod.default_path(), "style dictionary"), data["style"],
+                              origin=f"{p.name} \"style\"")
+    dictionary = dictmod.load_for_model(root, spec_override=data.get("dictionary"), style=style_name)
+    if merge_headings is None and isinstance(data.get("layout"), dict) and "merge_headings" in data["layout"]:
+        merge_headings = bool(data["layout"]["merge_headings"])
     settings = resolve_settings(data.get("settings"), dictionary, cli_settings)
     spec = Spec(path=p, root=root, data=data, name=data["name"], title=data["title"],
                 output=root / data.get("output", "model.xlsx"), product=data.get("product", "both"),
-                settings=settings, sheets=[], dictionary=dictionary, sha256=common.file_sha256(p))
+                settings=settings, sheets=[], dictionary=dictionary, sha256=common.file_sha256(p),
+                style=dictionary.style_name, merge_headings=merge_headings)
     problems = _Problems()
     _index_sheets(spec, problems)
     _load_contracts(spec, problems, require_agreed)

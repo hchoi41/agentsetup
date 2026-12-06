@@ -28,6 +28,8 @@ shows it.
   "product": "both",
   "settings": {"depth_limit": 2, "length_limit": 100},
   "dictionary": null,
+  "style": "bw",
+  "layout": {"merge_headings": false},
   "limitations": ["Targets are monthly; no weekly view."],
   "sheets": [ ... ]
 }
@@ -44,6 +46,8 @@ shows it.
 | `product` | no | `both` (default), `excel` or `sheets`: the function profile (`references/functions.md`) |
 | `settings` | no | section "Settings" |
 | `dictionary` | no | path of a dictionary override file, relative to the model folder; `null` uses `<model>/style_overrides.json` when it exists (`references/style-dictionary.md`) |
+| `style` | no | v11: a whole look of the style dictionary by one name: `maximus` (the default look; also `suit-and-tie`), `bw` (also `barebone`, `black-and-white`, `BW`), `candy`, `cfi`, `mckinsey`, `365career` (also `365careers`; a style name may start with a digit); case is ignored. `null` or no key: the plugin dictionary's own look. `--style NAME` on build wins over it. An unknown name is refused with the nearest name when one is close enough (difflib ratio 0.6 or more; the refusal also lists every style) (`references/style-dictionary.md`, section 3a) |
+| `layout` | no | v11: `{"merge_headings": true}` merges the sheet title and each block heading across its block's columns and centres them (section "Layout of block sheets"); `false` or no key merges nothing. `--merge-headings` / `--no-merge-headings` on build win over it (`--no-merge-headings` merges nothing also when this key is true, and is recorded in the manifest); a value that is not an object, such as `"layout": true`, is refused with a message that names `merge_headings` |
 | `limitations` | no | list of text lines shown on the cover under "Limitations" (FAST 2.06-02) |
 | `description`, `note` | no | free text, not written to the workbook |
 
@@ -117,6 +121,15 @@ when asked, then one blank row before the next block.
 
 Raw and helper sheets have no title and no master check: row 1 is their header row, so helper row r lines up
 with raw row r (a recorded exception to FAST 2.03-05).
+
+Merged headings (v11, `"layout": {"merge_headings": true}`): build merges B1 (the sheet title) from B to the last
+column of the widest column-header row of the sheet, and each block heading in column B from B to the last column of
+its block's column-header row (the row below the heading), and centres the text. A merge never covers a cell build
+wrote; a heading with no column-header row below it (the cover's Purpose, Build record and Limitations) is not
+merged; raw and helper sheets are never merged. The manifest records the option and every merged range
+(`"layout": {"merge_headings": true, "merged": {"calc": ["B1:J1", "B4:J4", ...]}}`); the audit accepts exactly those
+ranges and reports any other merged range as `S-MERGED`. Without the option the manifest has no `layout` key, as
+before 0.11.0; with `--no-merge-headings` it records `{"merge_headings": false, "merged": {}}`.
 
 ## Ids
 
@@ -745,7 +758,9 @@ Every cell gets its look from the style dictionary by cell type, through `lib/st
 `import` (a pure reference to another sheet), `output`, `total`, `check`, `master_check`, `note`, `raw`. The default
 dictionary: Arial everywhere; size 8 on raw, helper and calc sheets, 9 elsewhere and on every title; column
 headers bold on D9D9D9; row headers and units on F2F2F2; inputs on FFF2CC (the named overrides
-`input_blue_font` and `input_blue_on_fill` give blue inputs); no other fill (`references/style-dictionary.md`).
+`input_blue_font` and `input_blue_on_fill` give blue inputs); no other fill (`references/style-dictionary.md`). The key `style` (v11) chooses another whole look (`bw`,
+`candy`, `cfi`, `mckinsey`, `365career`); Arial and the sizes stay the same in every style, the manifest records the style's
+canonical name and the cover's legend names it.
 Column widths are set from the content (labels up to 45 characters, values up to 22 characters, notes up to 60
 characters wrapped); the Normal style is Arial 9, so a cell typed into later is Arial too. No cell is styled by
 hand: change the dictionary or the project override and rebuild, or run `rotm.py theme`.
@@ -864,6 +879,7 @@ and `scripts/tests/test_land.py`:
 - a hand-made circular pair of formulas fails `check --strict` with V-NO-VALUE on both cells.
 
 Not verified:
+- how Google Sheets shows the v11 styles and merged headings;
 - anything in Google Sheets or Connected Sheets (no Google access): the conversion of the `[Red]` and `_)` number
   formats, the unary `--`, and whole-column INDEX after an extract refresh (platforms E2, E5);
 - the `--pq-source database` M template against any database;

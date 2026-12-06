@@ -165,8 +165,13 @@ RULES: dict[str, RuleInfo] = {r.id: r for r in (
     RuleInfo("S-FONTCOLOR", "warning", "styles", "font colour not the dictionary's", "references/style_dictionary.json"),
     RuleInfo("S-BOLD", "warning", "styles", "bold differs for header, title, total, output or master check",
              "references/style_dictionary.json"),
+    RuleInfo("S-BAND", "warning", "manifest", "a heading row whose band cells are missing or not filled, with a "
+             "look whose heading has a fill",
+             "v11c slice 2: a heading with a fill is a band (references/style-dictionary.md)"),
     RuleInfo("S-NUMFMT", "warning", "manifest", "number format differs from the item's format",
              "references/style_dictionary.json number_formats"),
+    RuleInfo("W-STYLE-HASH", "warning", "manifest", "a styled build whose style has other values in the current "
+             "dictionary", "v11 round 1 (A-3): the manifest's dictionary_sha256 against the style's current hash"),
     RuleInfo("S-CF", "warning", "manifest", "conditional-format rule in a built workbook",
              "r6 verdict A-aera-11; build writes no conditional format"),
     RuleInfo("S-MERGED", "warning", "workbook", "merged cells outside raw sheets", "FAST 4.02-02 (not re-checked)"),
@@ -234,6 +239,9 @@ class _Ctx:
     manifest_sheets: set[str] = field(default_factory=set)
     checks_cache: tuple[list[Any], list[Any], list[Any]] | None = None
     pending: dict[tuple[Any, ...], common.Finding] = field(default_factory=dict)
+    # v11 round 1: (style, hash in the manifest) when the manifest names a style and the audit loads the dictionary
+    # the way build did (no --use, no --dictionary, --style absent or the same); None otherwise
+    style_hash: tuple[str, str] | None = None
 
     def want(self, *rules: str) -> bool:
         return self.selected is None or any(r in self.selected for r in rules)
@@ -340,6 +348,64 @@ def _norm_font_color(v: str | None) -> str:
     return (v or AUTO_TEXT).upper()
 
 
+def band_gaps(path: Any, manifest: dict[str, Any] | None, d: Any,
+              size_of: Any) -> dict[tuple[str, int], list[str]]:
+    """v11c release pass (R5): the one band check audit (S-BAND) and theme (after writing) use. With a look whose
+    heading has a fill (styles.has_band), every heading row of a sheet the manifest describes (raw and helper
+    sheets excepted) is filled from the label column to the band end, by the rule build uses
+    (styles.sheet_band_cells on the manifest's cell types and merged ranges). Returns (sheet, row) -> the band
+    cells that are missing or do not carry the heading fill. A solid white heading fill counts as a fill here
+    (unlike S-FILL, which reads white as no fill): the band is the fill. `size_of(sheet)`: the sheet's size."""
+    from . import common, styles, theme
+    from . import manifest as mmod
+    if not styles.has_band(d) or not manifest:
+        return {}
+    want = str(d.style("heading").fill).upper()
+    sheet_types = {str(e.get("name")): e.get("type") for e in manifest.get("sheets", []) or [] if isinstance(e, dict)}
+    merged_all = (manifest.get("layout") or {}).get("merged") or {}
+    import warnings
+
+    import openpyxl
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        wb = openpyxl.load_workbook(path)
+    keys: list[tuple[str, str]] = []
+    rows: dict[tuple[str, str], int] = {}
+    try:
+        for name in wb.sheetnames:
+            if name not in sheet_types or sheet_types[name] in styles.BAND_SKIP_SHEET_TYPES:
+                continue
+            types = styles.expand_type_ranges(mmod.cell_type_ranges(manifest, name))
+            # v11c T3-5: the function build and theme use
+            for r, c in styles.sheet_band_cells(wb[name], types, merged_all.get(name) or [], d, size_of(name) or 9):
+                key = (name, f"{common.col_letter(c)}{r}")
+                keys.append(key)
+                rows[key] = r
+    finally:
+        try:
+            wb.close()
+        except Exception:  # noqa: BLE001
+            pass
+    bad: dict[tuple[str, int], list[str]] = {}
+    for key, cell in theme._read_cells(Path(path), keys).items():
+        if (str(cell.fill).upper() if cell.fill is not None else None) != want:
+            bad.setdefault((key[0], rows[key]), []).append(key[1])
+    return bad
+
+
+def _band_rule(ctx: _Ctx) -> None:
+    """S-BAND (v11c slice 2): a heading row whose band cells are missing or not filled (band_gaps), one finding per
+    heading row."""
+    d = ctx.dictionary
+    want = d.style("heading").fill
+    for (sheet, row), coords in sorted(band_gaps(ctx.path, ctx.manifest, d,
+                                                 lambda name: _sheet_size_of(ctx, name)).items()):
+        ctx.add("S-BAND", "warning", f"heading row {row}: {len(coords)} band cell(s) without the heading fill "
+                f"{want} (the look in force gives headings a fill, drawn as a band to the end of the widest "
+                "column-header run of the sheet)", "apply the style with rotm.py theme <workbook> (a built model: "
+                "rebuild it)", sheet=sheet, cells=coords, count=len(coords))
+
+
 def _norm_fill(v: str | None) -> str | None:
     if v is None:
         return None
@@ -432,10 +498,11 @@ def _resolve_target(path: str | Path) -> Path:
 
 
 def _load_dictionary(dictionary: Any, model_root: Path | None, spec_dict: str | None,
-                     use: Sequence[str] = ()) -> Any:
+                     use: Sequence[str] = (), style: str | None = None) -> Any:
     """The dictionary the audit compares styles with: a Dictionary object as given; else an override file
     (--dictionary), the model folder's override, or the plugin dictionary, each with the named looks of `use`
-    (--use) applied as theme applies them (v5, C-sol-11: lib.dictionary.load_dictionary(override, use=...))."""
+    (--use) applied as theme applies them (v5, C-sol-11: lib.dictionary.load_dictionary(override, use=...)).
+    v11: `style` (--style, else the style the manifest records) is applied first."""
     from . import dictionary as dmod
     use = list(use or ())
     if dictionary is not None and hasattr(dictionary, "font_name"):
@@ -444,10 +511,10 @@ def _load_dictionary(dictionary: Any, model_root: Path | None, spec_dict: str | 
                                  key="use")
         return dictionary
     if dictionary is not None:
-        return dmod.load_dictionary(override=dictionary, use=use)
+        return dmod.load_dictionary(override=dictionary, use=use, style=style)
     if model_root is not None:
-        return dmod.load_for_model(model_root, spec_override=spec_dict, use=use)
-    return dmod.load_dictionary(use=use)
+        return dmod.load_for_model(model_root, spec_override=spec_dict, use=use, style=style)
+    return dmod.load_dictionary(use=use, style=style)
 
 
 def _spec_json(spec: str | Path | None, wb_path: Path, manifest: dict[str, Any] | None,
@@ -2210,8 +2277,27 @@ def _sheet_size_of(ctx: _Ctx, name: str) -> int | None:
         return None
 
 
+def _style_hash_rule(ctx: _Ctx) -> None:
+    """W-STYLE-HASH (v11 round 1, A-3): only for a workbook whose manifest names a style. The dictionary_sha256 build
+    wrote is the hash of the style's look at build time; when the current dictionary gives that style another hash,
+    the workbook was built with other values. A workbook with no style in its manifest is not compared (as in
+    0.10.2)."""
+    if ctx.style_hash is None or not ctx.want("W-STYLE-HASH"):
+        return
+    style, recorded = ctx.style_hash
+    current = ctx.dictionary.sha256
+    if recorded and recorded != current:
+        ctx.add("W-STYLE-HASH", "warning", f"the dictionary this workbook was built with differs from the current "
+                f"dictionary for style '{style}' (the style's own values or the base values it keeps; manifest "
+                f"dictionary_sha256 {recorded[:12]}..., current {current[:12]}...); the style comparisons use the "
+                "current values",
+                f"rebuild it (rotm.py build <model> --style {style}), or restyle it with rotm.py theme <workbook> "
+                f"--style {style}", data={"style": style, "recorded": recorded, "current": current})
+
+
 def _style_rules(ctx: _Ctx) -> None:
     from . import manifest as mmod
+    _style_hash_rule(ctx)
     d = ctx.dictionary
     font = d.font_name
     sizes = sorted(set(d.sizes.values()))
@@ -2271,6 +2357,8 @@ def _style_rules(ctx: _Ctx) -> None:
             if fc not in colors:
                 ctx.add("S-FONTCOLOR", "warning", f"font colour {fc} is not a font colour of the style dictionary "
                         f"(colours: {color_txt})", fix, sheet=sheet.name, cell=c.coord, data={"font_color": fc})
+    if ctx.manifest and ctx.want("S-BAND"):
+        _band_rule(ctx)
     if ctx.manifest and ctx.want("S-NUMFMT"):
         _numfmt_rules(ctx)
     if ctx.manifest and ctx.want("S-CF"):
@@ -3440,18 +3528,88 @@ def _sheets_name_rules(ctx: _Ctx) -> None:
                 "Keep this name. For a disallowed name, " + fix, data=data)
 
 
+def _range_key(rng: str) -> str:
+    """A range without $ signs, in upper case ('$b$1:$h$1' -> 'B1:H1')."""
+    return str(rng).replace("$", "").strip().upper()
+
+
+def _built_merges(manifest: dict[str, Any] | None) -> dict[str, set[str]]:
+    """v11: sheet -> the merged ranges build wrote (manifest layout.merged, written with merge_headings true)."""
+    layout = (manifest or {}).get("layout") if isinstance(manifest, dict) else None
+    if not isinstance(layout, dict) or not layout.get("merge_headings"):
+        return {}
+    merged = layout.get("merged") if isinstance(layout.get("merged"), dict) else {}
+    return {str(sheet): {_range_key(r) for r in ranges if isinstance(r, str)}
+            for sheet, ranges in merged.items() if isinstance(ranges, list)}
+
+
+def _built_merge_ok(ctx: _Ctx, sheet: Any, rng: str) -> bool:
+    """v11 round 1 (A-8): a range listed in layout.merged is accepted only if it is one row, its first cell is a
+    title or heading cell build wrote (the manifest's cell types), and no other cell it covers holds a formula or a
+    typed value."""
+    from . import manifest as mmod
+    try:
+        c1, r1, c2, r2 = common.range_bounds(rng)
+    except (common.RotmError, ValueError, TypeError):
+        return False
+    if r1 != r2 or c2 <= c1 or not ctx.manifest:
+        return False
+    if mmod.cell_type_at(mmod.cell_type_ranges(ctx.manifest, sheet.name), r1, c1) not in ("title", "heading"):
+        return False
+    for col in range(c1 + 1, c2 + 1):
+        cell = sheet.at(r1, col)
+        if cell is not None and (cell.is_formula or cell.value not in (None, "")):
+            return False
+    # v11 round 2 (R2): openpyxl reads the covered cells of a merge as empty, so read them from the sheet's XML
+    covered = {f"{common.col_letter(c)}{r1}" for c in range(c1 + 1, c2 + 1)}
+    return not (_xml_filled_cells(ctx, sheet.name) & covered)
+
+
+def _xml_filled_cells(ctx: _Ctx, sheet_name: str) -> set[str]:
+    """Cells of a sheet that hold a value (<v>, <is>) or a formula (<f>) in the sheet's XML; cached per sheet."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+    from . import workbook as wbmod
+    cache = ctx.__dict__.setdefault("_xml_filled", {})
+    if sheet_name in cache:
+        return cache[sheet_name]
+    out: set[str] = set()
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    try:
+        with zipfile.ZipFile(ctx.path) as z:
+            part = dict(wbmod._sheet_parts(z)).get(sheet_name)
+            if part:
+                for _ev, el in ET.iterparse(z.open(part)):
+                    if el.tag == f"{ns}c":
+                        if any(ch.tag in (f"{ns}v", f"{ns}f", f"{ns}is") for ch in el):
+                            out.add(el.get("r") or "")
+                        el.clear()
+    except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError):
+        out = {"?"}                              # unreadable: accept nothing beyond what openpyxl showed
+    cache[sheet_name] = out
+    return out
+
+
 def _workbook_rules(ctx: _Ctx) -> None:
     wb = ctx.wb
     if ctx.want("X-SHEETS-NAME") and ctx.product != "excel":
         _sheets_name_rules(ctx)
     if ctx.want("S-MERGED"):
+        built = _built_merges(ctx.manifest)
         for s in ctx.worksheets():
             if s.name in ctx.raw_sheets or not s.merged:
                 continue
-            ctx.add("S-MERGED", "warning", f"{len(s.merged)} merged range(s) ({', '.join(s.merged[:4])}"
-                    f"{'...' if len(s.merged) > 4 else ''})",
+            # v11: the merged headings build wrote with layout.merge_headings, as the manifest lists them, are
+            # accepted; any other merged range is reported
+            merged = [m for m in s.merged if not (_range_key(m) in built.get(s.name, set())
+                                                  and _built_merge_ok(ctx, s, _range_key(m)))]
+            if not merged:
+                continue
+            ctx.add("S-MERGED", "warning", f"{len(merged)} merged range(s) ({', '.join(merged[:4])}"
+                    f"{'...' if len(merged) > 4 else ''})"
+                    + (" besides the merged headings build wrote" if built.get(s.name) else ""),
                     "unmerge them and use Center Across Selection for headings (FAST 4.02-02)", sheet=s.name,
-                    cells=s.merged[:20], count=len(s.merged))
+                    cells=merged[:20], count=len(merged))
     scan: dict[str, dict[str, Any]] = {}
     if ctx.want("S-HIDDEN", "X-FEATURE"):
         scan = _scan_sheet_xml(wb.path, ctx.report.notes)
@@ -3528,7 +3686,8 @@ FAMILIES: tuple[tuple[str, Callable[[_Ctx], None], frozenset[str]], ...] = (
                                        "C-RECOMPUTE", "W-CHECK-GUARD", "W-CHECK-ROUND"})),
     ("value", _value_rules, frozenset({"V-ERROR", "V-NOT-RECALC", "V-INPUT-RANGE"})),
     ("no-value", _no_value_rules, frozenset({"V-NO-VALUE"})),
-    ("style", _style_rules, frozenset({"S-FONT", "S-SIZE", "S-FILL", "S-FONTCOLOR", "S-BOLD", "S-NUMFMT", "S-CF"})),
+    ("style", _style_rules, frozenset({"S-FONT", "S-SIZE", "S-FILL", "S-FONTCOLOR", "S-BOLD", "S-NUMFMT", "S-CF",
+                                       "W-STYLE-HASH", "S-BAND"})),
     ("workbook", _workbook_rules, frozenset({"S-MERGED", "S-HIDDEN", "W-CALCMODE", "W-ITERATE", "X-FEATURE",
                                             "X-SHEETS-NAME"})),
 )
@@ -3552,10 +3711,13 @@ def _parse_rules(rules: Sequence[str] | str | None) -> set[str] | None:
 def audit_workbook(path: str | Path, *, strict: bool = False, depth_limit: int | None = None,
                    length_limit: int | None = None, dictionary: Any = None, spec: str | Path | None = None,
                    rules: Sequence[str] | None = None, raw_sheets: Sequence[str] | None = None,
-                   product: str | None = None, record: bool = True, use: Sequence[str] = ()) -> Any:
+                   product: str | None = None, record: bool = True, use: Sequence[str] = (),
+                   style: str | None = None) -> Any:
     """Every rule in RULES (or only `rules`) on one workbook. Returns a finished common.Report (exit code set);
     records the step in reports/status.json when the workbook sits in a model folder and `record` is true.
-    `use`: named looks of the dictionary (--use), applied as theme applies them.
+    `use`: named looks of the dictionary (--use), applied as theme applies them. `style` (v11, --style): a whole
+    look of the dictionary; without it the style the manifest records is used, so a styled build audits without
+    extra options.
     Raises common.Refusal for bad input (no such file, unknown rule, bad --spec, --dictionary or --use)."""
     from . import modelfolder
     from . import workbook as wbmod
@@ -3580,7 +3742,10 @@ def audit_workbook(path: str | Path, *, strict: bool = False, depth_limit: int |
                        "and sheets were not audited", "split the workbook, or audit a copy with fewer sheets")
     manifest = wb.manifest
     spec_data = _spec_json(spec, wb.path, manifest, report)
-    dct = _load_dictionary(dictionary, model_root, (spec_data or {}).get("dictionary") if spec_data else None, use)
+    from . import dictionary as dmod
+    style_name = style if style is not None and str(style).strip() else dmod.manifest_style(manifest)
+    dct = _load_dictionary(dictionary, model_root, (spec_data or {}).get("dictionary") if spec_data else None, use,
+                           style_name)
     settings = _settings({"depth_limit": depth_limit, "length_limit": length_limit}, spec_data, manifest, dct)
     prod, product_source = _product_and_source(product, spec_data, manifest, model_root)
     raw = _raw_sheets(wb, manifest, raw_sheets)
@@ -3589,6 +3754,9 @@ def audit_workbook(path: str | Path, *, strict: bool = False, depth_limit: int |
                spec_data=spec_data)
     if manifest:
         ctx.manifest_sheets = {s["name"] for s in manifest.get("sheets", [])}
+        recorded_style = dmod.manifest_style(manifest)
+        if recorded_style and dictionary is None and not list(use or ()) and dct.style_name == recorded_style:
+            ctx.style_hash = (recorded_style, str(manifest.get("dictionary_sha256") or ""))
     else:
         report.note("inferred: the workbook has no manifest, so raw sheets, helper columns and checks were inferred "
                     "and styles were compared with the dictionary as a whole")
@@ -3611,7 +3779,8 @@ def audit_workbook(path: str | Path, *, strict: bool = False, depth_limit: int |
         "mode": "manifest" if manifest else "inferred",
         "settings": {k: settings[k] for k in ("depth_limit", "length_limit", "allowed_literals", "allow_functions")},
         "product": prod,
-        "dictionary": {"font": dct.font_name, "sizes": dct.sizes, "applied": list(dct.applied)},
+        "dictionary": {"font": dct.font_name, "sizes": dct.sizes, "applied": list(dct.applied),
+                       **({"style": dct.style_name} if getattr(dct, "style_name", None) else {})},
         "raw_sheets": raw,
         "sheets": len(wb.sheets),
         "cells": wb.cell_count,
@@ -3654,7 +3823,10 @@ def add_audit_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--max-length", type=int, help="formula length limit in characters (default 100)")
     p.add_argument("--dictionary", help="project override file (style_overrides.json format)")
     p.add_argument("--use", action="append", default=[], metavar="NAME",
-                   help="named look of the dictionary, as theme takes it (e.g. input_blue_font); may be repeated")
+                   help="named override of the dictionary, as theme takes it (e.g. input_blue_font); may be repeated")
+    p.add_argument("--style", metavar="NAME",
+                   help="whole look of the dictionary (maximus, bw, candy, cfi, mckinsey, 365career or an alias); "
+                        "default: the style the manifest records, else none")
     p.add_argument("--spec", help="the model specification (otherwise found through the manifest)")
     p.add_argument("--rules", help="comma-separated rule ids to run (default all)")
     p.add_argument("--raw-sheets", help="comma-separated raw sheet names (workbooks without a manifest)")
@@ -3669,5 +3841,6 @@ def run_audit(args: argparse.Namespace) -> int:
     report = audit_workbook(args.workbook, strict=bool(args.strict), depth_limit=args.limit,
                             length_limit=args.max_length, dictionary=args.dictionary, spec=args.spec,
                             rules=args.rules, raw_sheets=raw, product=args.product,
-                            record=not getattr(args, "no_record", False), use=getattr(args, "use", None) or ())
+                            record=not getattr(args, "no_record", False), use=getattr(args, "use", None) or (),
+                            style=getattr(args, "style", None))
     return report.emit(args.json, quiet=bool(args.quiet))

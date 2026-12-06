@@ -961,8 +961,16 @@ def _helper_look(src: Path, areas: list[tuple[str, str, str]]) -> Any:
     """compat.CellLook for the cells split writes on split_helpers: the dictionary the theme command uses for
     this workbook (the model's override when it sits in a model folder), at the size of a helpers sheet."""
     from . import compat
+    from . import dictionary as dict_mod
+    from . import manifest as mf
     from . import theme
-    d = theme._load_dictionary(src, None, ())
+    style = None
+    try:
+        if mf.exists(src):
+            style = dict_mod.manifest_style(mf.load_manifest(src))   # v11: the style the workbook was built in
+    except common.RotmError:
+        style = None
+    d = theme._load_dictionary(src, None, (), style)
     return compat.CellLook(dictionary=d, size=d.sheet_size("helpers"), areas=areas)
 
 

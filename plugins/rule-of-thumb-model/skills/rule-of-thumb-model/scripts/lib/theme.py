@@ -115,20 +115,22 @@ def compress_ranges(cells: Sequence[tuple[int, int]]) -> list[str]:
     return out
 
 
-def _load_dictionary(src: Path, dictionary: Any, use: Sequence[str]) -> Any:
+def _load_dictionary(src: Path, dictionary: Any, use: Sequence[str], style: str | None = None) -> Any:
+    """v11: `style` is applied first (theme_workbook passes --style, else the style the workbook's manifest
+    records)."""
     from . import common
     from . import dictionary as dict_mod
     from . import modelfolder
     if dictionary is not None and not isinstance(dictionary, (str, os.PathLike)):
-        if use:
-            raise common.Refusal("give named overrides through the dictionary object or --use, not both",
-                                 key="use")
+        if use or style:
+            raise common.Refusal("give named overrides and the style through the dictionary object or through "
+                                 "--use and --style, not both", key="use")
         return dictionary
     if dictionary is not None:
-        return dict_mod.load_dictionary(dictionary, use=use)
+        return dict_mod.load_dictionary(dictionary, use=use, style=style)
     root = modelfolder.find_model_root(src)
     if root is None:
-        return dict_mod.load_dictionary(use=use)
+        return dict_mod.load_dictionary(use=use, style=style)
     spec_override = None
     try:
         marker = modelfolder.read_marker(root)
@@ -137,7 +139,7 @@ def _load_dictionary(src: Path, dictionary: Any, use: Sequence[str]) -> Any:
             spec_override = (common.read_json(spec_path) or {}).get("dictionary")
     except (common.RotmError, OSError, ValueError, AttributeError):
         spec_override = None
-    return dict_mod.load_for_model(root, spec_override=spec_override, use=use)
+    return dict_mod.load_for_model(root, spec_override=spec_override, use=use, style=style)
 
 
 def _default_out(src: Path) -> Path:
@@ -184,6 +186,46 @@ def _attributes(number_formats: bool, borders: bool, align: bool) -> tuple[str, 
     return tuple(attrs)
 
 
+def style_attributes(d: Any) -> dict[str, set[str]]:
+    """v11 round 1 (W1), round 2 (R1): cell type -> the attributes beyond THEME_ATTRIBUTES that ANY style of the
+    dictionary may set: "border" for a cell type whose border some style sets, "number_format" for a cell type whose
+    number-format key some style sets (bw: check, alert). theme writes these, with the applied style's resolved
+    values (its own or the base values it keeps), whenever a style is applied, without --borders or
+    --number-formats, so the result does not depend on the look the workbook had before (bw boxes are removed by
+    maximus). {} without a style."""
+    if not getattr(d, "style_name", None):
+        return {}
+    out: dict[str, set[str]] = {}
+    keys: set[str] = set()
+    for st in (d.data.get("styles") or {}).values():
+        st_set = (st or {}).get("set") or {}
+        for ct, attrs in (st_set.get("cell_types") or {}).items():
+            if isinstance(attrs, dict) and "border" in attrs:
+                out.setdefault(ct, set()).add("border")
+        keys |= set(st_set.get("number_formats") or {})
+    if keys:
+        for ct, spec in (d.data.get("cell_types") or {}).items():
+            nf = (spec.get("number_format") or {}).get("value") if isinstance(spec, dict) else None
+            if nf in keys:
+                out.setdefault(ct, set()).add("number_format")
+    return out
+
+
+def merged_top_left(info: Any) -> set[tuple[str, str]]:
+    """v11 round 1 (W2): (sheet, cell) of the first cell of every merged range; theme never changes their
+    alignment, so a merged heading stays centred."""
+    from . import common
+    out: set[tuple[str, str]] = set()
+    for s in info.sheets:
+        for rng in getattr(s, "merged", None) or []:
+            try:
+                c1, r1, _c2, _r2 = common.range_bounds(str(rng))
+            except (common.RotmError, ValueError, TypeError):
+                continue
+            out.add((s.name, f"{common.col_letter(c1)}{r1}"))
+    return out
+
+
 def raw_format_keys(manifest: dict[str, Any] | None, d: Any) -> dict[tuple[str, int], str]:
     """(raw sheet, column number) -> number-format key of its raw cells (v2, J-1): the key the raw sheet's
     manifest entry records for the column ("formats", written by build), else the column type's default
@@ -206,10 +248,13 @@ def raw_format_keys(manifest: dict[str, Any] | None, d: Any) -> dict[tuple[str, 
 
 
 def _targets(info: Any, d: Any, plan: dict[str, Any], types: dict[tuple[str, str], str],
-             attributes: tuple[str, ...], report: Any) -> list[_Target]:
+             attributes: tuple[str, ...], report: Any,
+             band: dict[str, list[tuple[int, int]]] | None = None) -> list[_Target]:
     from . import styles
     out: list[_Target] = []
     skipped: dict[str, list[str]] = {}
+    extra = style_attributes(d)                  # v11 round 1 (W1)
+    keep_align = merged_top_left(info)           # v11 round 1 (W2)
     raw_keys = raw_format_keys(info.manifest, d) if "number_format" in attributes else {}
     for s in info.sheets:
         sp = plan.get(s.name)
@@ -219,8 +264,20 @@ def _targets(info: Any, d: Any, plan: dict[str, Any], types: dict[tuple[str, str
             t = types.get((s.name, cell.coord))
             if t is None:
                 continue
-            attrs = attributes
-            if "number_format" in attrs and t in ("check", "master_check") and not _flag_value(cell):
+            attrs = attributes + tuple(a for a in ("number_format", "border")
+                                       if a in extra.get(t, ()) and a not in attributes)
+            if (s.name, cell.coord) in keep_align:
+                attrs = tuple(a for a in attrs if a != "align")
+            # v11 round 1 (W1), only for the number format a style requires (not --number-formats, which keeps its
+            # 0.10.2 rule): in a built workbook (manifest) a formula with no cached value is one of build's 0/1 flags
+            # or a link to one, and a text constant (the cover legend's "Sample") shows the same under any
+            # three-section check format; a number other than 0 or 1 still keeps its format
+            # round 2 (R3): also when --number-formats is given with a style; without a style the 0.10.2 rule holds
+            trusted = (info.manifest is not None and "number_format" in extra.get(t, ())
+                       and ((cell.formula is not None and cell.cached is None)
+                            or (cell.formula is None and isinstance(cell.value, str))))
+            if "number_format" in attrs and t in ("check", "master_check") and not trusted \
+                    and not _flag_value(cell):
                 attrs = tuple(a for a in attrs if a != "number_format")
                 skipped.setdefault(s.name, []).append(cell.coord)
             key = raw_keys.get((s.name, cell.col)) if t == "raw" and cell.row >= 2 else None
@@ -228,11 +285,305 @@ def _targets(info: Any, d: Any, plan: dict[str, Any], types: dict[tuple[str, str
             changed = tuple(m.attribute for m in styles.mismatches(cell, exp, attributes=attrs))
             out.append(_Target(s.name, cell.coord, cell.row, cell.col, t, exp, attrs, tuple(dict.fromkeys(changed)),
                                cell.value, key))
+    out += _empty_typed_targets(info, d, plan, attributes, extra, band)    # v11b; v11c band cells
     for sheet, coords in skipped.items():
         report.info("T-NUMFMT-SKIPPED", f"{len(coords)} check cells hold a value other than 0 or 1, so they keep "
                     "their number format", "convert the check to a 0/1 flag (checks.md), then run theme again",
                     sheet=sheet, cell=coords[0], count=len(coords), cells=coords[:20])
     return out
+
+
+def _band_additions(info: Any, d: Any, plan: dict[str, Any]) -> dict[str, list[tuple[int, int]]]:
+    """v11c (slice 2): with a look whose heading has a fill (styles.has_band), the band cells a fresh build in that
+    look writes and the manifest does not yet record (a workbook built in another look), per sheet, by the rule
+    build uses (styles.band_cells) on the manifest's cell types and merged ranges. A coordinate that holds a value
+    is left alone (build never writes a band cell over a cell). Sheets of type raw and helpers get no band.
+    Without a manifest: {} (theme_workbook then applies the look without the band, styles.without_band)."""
+    from . import styles
+    from . import manifest as mmod
+    if not styles.has_band(d) or not info.manifest:
+        return {}
+    import warnings
+
+    import openpyxl
+    sheet_types = {str(e.get("name")): e.get("type") for e in info.manifest.get("sheets", []) or []
+                   if isinstance(e, dict)}
+    merged_all = (info.manifest.get("layout") or {}).get("merged") or {}
+    out: dict[str, list[tuple[int, int]]] = {}
+    wb = None
+    for s in info.sheets:
+        if s.name not in plan or sheet_types.get(s.name) in styles.BAND_SKIP_SHEET_TYPES:
+            continue
+        ranges = mmod.cell_type_ranges(info.manifest, s.name)
+        if not ranges:
+            continue
+        if wb is None:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                wb = openpyxl.load_workbook(info.path)
+        types = styles.expand_type_ranges(ranges)
+        # v11c T3-5: the one function build uses, on the same coordinates (the manifest's), so they cannot differ
+        band = styles.sheet_band_cells(wb[s.name], types, merged_all.get(s.name) or [], d, plan[s.name].size)
+        new = [(r, c) for (r, c) in band if (r, c) not in types and (r, c) not in s.cells]
+        if new:
+            out[s.name] = new
+    return out
+
+
+def _empty_typed_targets(info: Any, d: Any, plan: dict[str, Any], attributes: tuple[str, ...],
+                         extra: dict[str, set[str]],
+                         band: dict[str, list[tuple[int, int]]] | None = None) -> list[_Target]:
+    """v11b: with a style applied to a built workbook, the cells build styled but left empty (the cover legend's
+    blank header and unit cells, a blank header cell of a notes table) are restyled too, with the cell type the
+    manifest records for them, so that nothing of the earlier style stays on them. Typed cells are classified from
+    their content (classify); an empty cell has no content, so its type comes from the manifest only. Without a
+    style or without a manifest: [] (the 0.10.2 behaviour, empty cells are not touched)."""
+    if not info.manifest:
+        return []
+    from . import common, styles
+    from . import manifest as mmod
+    wanted: dict[str, list[tuple[int, int, str]]] = {}
+    band_keys: set[tuple[str, int, int]] = set()      # v11c T3-4: band cells keep the heading's alignment
+    for s in info.sheets:
+        if s.name not in plan:
+            continue
+        all_types = styles.expand_type_ranges(mmod.cell_type_ranges(info.manifest, s.name))
+        cells: dict[tuple[int, int], str] = {}
+        for (r, c), ctype in all_types.items():
+            if (r, c) in s.cells:
+                continue
+            band_cell = ctype == "heading" and c > styles.BAND_LABEL_COL                 and all_types.get((r, styles.BAND_LABEL_COL)) == "heading"
+            if band_cell:
+                band_keys.add((s.name, r, c))
+            # v11b: with a style, every empty typed cell; v11c T3-6: without one, the band cells still, so that a
+            # restyle away from a band look leaves no band fill
+            if getattr(d, "style_name", None) or band_cell:
+                cells[(r, c)] = ctype
+        for r, c in (band or {}).get(s.name, []):     # v11c (slice 2): new band cells, typed heading
+            cells[(r, c)] = "heading"
+            band_keys.add((s.name, r, c))
+        if cells:
+            wanted[s.name] = [(r, c, t) for (r, c), t in sorted(cells.items())]
+    if not wanted:
+        return []
+    import warnings
+
+    import openpyxl
+
+    from . import workbook
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        wb = openpyxl.load_workbook(info.path)
+    palette = workbook.theme_palette(getattr(wb, "loaded_theme", None))
+    indexed = list(wb._colors) if getattr(wb, "_colors", None) else None
+    out: list[_Target] = []
+    for name, cells in wanted.items():
+        ws = wb[name]
+        sp = plan[name]
+        for r, c, ctype in cells:
+            if ctype not in d.cell_types():
+                continue
+            cell = ws._cells.get((r, c))
+            if cell is not None and cell.value is not None:
+                continue                                  # not empty after all
+            coord = f"{common.col_letter(c)}{r}"
+            # v11b pass 2 (R4): a typed coordinate the sheet no longer holds (build stores every typed cell) is
+            # read with the look of a new cell and restyled like the others
+            src_cell = cell if cell is not None else ws.cell(row=r, column=c)
+            ci = workbook.CellInfo(sheet=name, coord=coord, row=r, col=c, value=None, formula=None)
+            for k, v in workbook._style_attrs(src_cell, palette, indexed).items():
+                setattr(ci, k, v)
+            # an empty cell shows nothing under any number format, so the style's formats are always written
+            attrs = attributes + tuple(a for a in ("number_format", "border")
+                                       if a in extra.get(ctype, ()) and a not in attributes)
+            if (name, r, c) not in band_keys:
+                attrs = tuple(a for a in attrs if a != "align")
+            elif "align" not in attrs:
+                attrs = attrs + ("align",)                # v11c T3-4: as a fresh build aligns a band cell
+            exp = styles.expected_style(d, ctype, sheet_size=sp.size)
+            changed = tuple(dict.fromkeys(m.attribute for m in styles.mismatches(ci, exp, attributes=attrs)))
+            out.append(_Target(name, coord, r, c, ctype, exp, attrs, changed, None, None))
+    try:
+        wb.close()
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _cover_texts(info: Any, plan: dict[str, Any], d: Any, report: Any) -> dict[tuple[str, str], str]:
+    """v11b fix pass (F2), pass 2 (R1), pass 3 (S1): with a style applied to a workbook the plugin built, the two
+    cover texts that name the style (the legend heading and the Build record's Dictionary line) are set to the
+    text build writes for the new state. A cell is changed only when its text equals exactly the text build wrote
+    for the state the manifest records (its style or none, its applied overrides), computed by build's own
+    functions, and only in build's own place: the legend in column B, typed heading in the manifest, above build's
+    header row (B "Cell type", D "Looks like", E "Meaning"); the Dictionary line in column E of the row labelled
+    "Dictionary" right below the row labelled "Specification". No pattern, no search for a phrase. When either
+    text is not found exactly once, nothing on the cover is changed and the report says so (T-COVER-STYLE).
+    Returns (sheet, cell) -> new text for the texts that change."""
+    if not getattr(d, "style_name", None) or not info.manifest:
+        return {}
+    from openpyxl.utils.cell import get_column_letter
+
+    from . import build
+    from . import dictionary as dict_mod
+    from . import manifest as mmod
+    old_style = dict_mod.manifest_style(info.manifest)
+    old_applied = info.manifest.get("dictionary_applied")
+    old_applied = list(old_applied) if isinstance(old_applied, list) else []
+    old_legend = build.cover_legend_text(old_style)
+    old_line = build.dictionary_line_text(d.data, old_style, old_applied)
+    new_legend = build.cover_legend_text(d.style_name)
+    new_line = build.dictionary_line_text(d.data, d.style_name, list(d.applied))
+    label, value = 2, 5                                    # build.LABEL_COL and build.FIRST_VALUE_COL + 1
+    covers = [name for name, sp in plan.items() if sp.sheet_type == "cover"]
+    sheets = {s.name: s for s in info.sheets}
+    legends: list[tuple[str, str]] = []
+    lines: list[tuple[str, str]] = []
+    for name in covers:
+        s = sheets.get(name)
+        if s is None:
+            continue
+        text = {(c.row, c.col): c.value for c in s.iter_cells() if c.formula is None and isinstance(c.value, str)}
+        ranges = mmod.cell_type_ranges(info.manifest, name)
+        for (row, col), v in text.items():
+            if col != label:
+                continue
+            if (v == old_legend and mmod.cell_type_at(ranges, row, col) == "heading"
+                    and text.get((row + 1, label)) == "Cell type" and text.get((row + 1, 4)) == "Looks like"
+                    and text.get((row + 1, value)) == "Meaning"):
+                legends.append((name, f"{get_column_letter(label)}{row}"))
+            elif (v == "Dictionary" and text.get((row - 1, label)) == "Specification"
+                    and text.get((row, value)) == old_line):
+                lines.append((name, f"{get_column_letter(value)}{row}"))
+    if len(legends) != 1 or len(lines) != 1:
+        report.warning("T-COVER-STYLE", f"the cover texts that name the style were not found once each with the "
+                       f"text build wrote (legend heading {old_legend!r}: {len(legends)}; Dictionary line "
+                       f"{old_line!r}: {len(lines)}), so the cover was not changed and may still name another "
+                       f"style than {d.style_name}",
+                       "rebuild the workbook (rotm.py build <model> --style " + d.style_name + ")")
+        return {}
+    out: dict[tuple[str, str], str] = {}
+    if old_legend != new_legend:
+        out[legends[0]] = new_legend
+    if old_line != new_line:
+        out[lines[0]] = new_line
+    return out
+
+
+def _named_changes(path: Path, d: Any, manifest: dict[str, Any] | None) -> dict[str, Any]:
+    """v11b fix pass (F1): the plugin's named styles of a built workbook that differ from a fresh build with `d`
+    (name -> expected NamedStyle); {} for a workbook without a manifest or without the plugin's named styles."""
+    if not manifest:
+        return {}
+    import warnings
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            if b'name="' + styles_prefix().encode() not in z.read("xl/styles.xml"):
+                return {}
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return {}
+    import openpyxl
+
+    from . import styles
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        wb = openpyxl.load_workbook(path)
+    try:
+        return styles.named_style_differences(wb, d)
+    finally:
+        try:
+            wb.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def styles_prefix() -> str:
+    from . import styles
+    return styles.NAMED_STYLE_PREFIX
+
+
+def _named_ops(named: dict[str, Any]) -> list[dict[str, Any]]:
+    """The Excel operations that give each named style in `named` its expected definition (F1, Excel path)."""
+    from . import styles
+    ops = []
+    for name, ns in sorted(named.items()):
+        f = ns.font
+        color = styles._color_signature(f.color)
+        fill = styles._color_signature(ns.fill.fgColor) if ns.fill.fill_type else None
+        border = {}
+        for side in styles.SIDES:
+            sd = getattr(ns.border, side, None) if ns.border is not None else None     # v11b pass 2 (R2)
+            border[side] = ({"style": sd.style, "color": styles._color_signature(sd.color)}
+                            if sd is not None and sd.style else "none")
+        ops.append({"op": "named_style", "name": name,
+                    "font": {"name": f.name, "size": float(f.sz), "bold": bool(f.b), "italic": bool(f.i),
+                             "color": color if isinstance(color, str) else None},
+                    "fill": fill if isinstance(fill, str) else None,
+                    "number_format": ns.number_format or "General", "border": border})
+    return ops
+
+
+def _read_cells(path: Path, keys: Sequence[tuple[str, str]]) -> dict[tuple[str, str], Any]:
+    """workbook.CellInfo of the given cells, empty ones included (v11b fix pass, F4: the check that confirms a
+    restyle reads the empty typed cells too); a cell the file does not hold is read as a new cell (pass 2, R4)."""
+    import warnings
+
+    import openpyxl
+
+    from . import common, workbook
+    if not keys:
+        return {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        wb = openpyxl.load_workbook(path)
+    palette = workbook.theme_palette(getattr(wb, "loaded_theme", None))
+    indexed = list(wb._colors) if getattr(wb, "_colors", None) else None
+    out: dict[tuple[str, str], Any] = {}
+    for sheet, coord in keys:
+        if sheet not in wb.sheetnames:
+            continue
+        cnum, row = common.split_cell(coord)
+        cell = wb[sheet]._cells.get((row, cnum))
+        if cell is None:
+            # v11b pass 2 (R4): a typed cell the file does not hold is read with the look of a new cell, so a
+            # missing cell still counts as a difference
+            cell = wb[sheet].cell(row=row, column=cnum)
+        ci = workbook.CellInfo(sheet=sheet, coord=coord, row=row, col=cnum, value=cell.value, formula=None)
+        for k, v in workbook._style_attrs(cell, palette, indexed).items():
+            setattr(ci, k, v)
+        out[(sheet, coord)] = ci
+    try:
+        wb.close()
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _refuse_partial_style(d: Any, targets: list[Any]) -> None:
+    """v11 round 1 (W1): a style whose number format cannot be written on some check cells (they hold a value other
+    than 0 or 1) cannot be applied whole: refused, nothing written."""
+    from . import common
+    extra = style_attributes(d)
+    short = [t for t in targets
+             if "number_format" in extra.get(t.cell_type, ()) and "number_format" not in t.attributes]
+    if not short:
+        return
+    # round 2 (R3): say what is the case: a formula with no saved value, or a value other than 0 or 1
+    unsaved = [f"{t.sheet}!{t.coord}" for t in short if isinstance(t.value, str) and t.value.startswith("=")]
+    other = [f"{t.sheet}!{t.coord}" for t in short if f"{t.sheet}!{t.coord}" not in unsaved]
+    parts, fixes = [], []
+    if unsaved:
+        parts.append(f"{len(unsaved)} check cells hold a formula with no saved value, so theme cannot see whether "
+                     f"it gives 0 or 1 (first: {unsaved[0]})")
+        fixes.append("open and save the workbook in Excel (or run rotm.py check on a model folder) so the values are "
+                     "saved")
+    if other:
+        parts.append(f"{len(other)} check cells hold a value other than 0 or 1 (first: {other[0]})")
+        fixes.append("convert those checks to 0/1 flags (checks.md)")
+    raise common.Refusal(f"style {d.style_name} sets the number format of check cells, and "
+                         + "; ".join(parts) + ", so the style cannot be applied whole; nothing was written",
+                         fix="; ".join(fixes) + ", then run theme again")
 
 
 def _excel_ops(targets: list[_Target], d: Any, plan: dict[str, Any]) -> list[dict[str, Any]]:
@@ -247,14 +598,30 @@ def _excel_ops(targets: list[_Target], d: Any, plan: dict[str, Any]) -> list[dic
         key = (t.sheet, repr(sorted(spec.items())))
         groups.setdefault(key, []).append((t.row, t.col))
         specs[key] = spec
-    ops = []
+    # v11b fix pass: Excel treats the edge two cells share as one line, so clearing the top of a cell also clears
+    # the bottom rule of the cell above. The sides with no border are therefore cleared first, for every range,
+    # and the drawn sides set after them, so that no clear undoes a rule set earlier.
+    clears, ops = [], []
     for key, cells in groups.items():
-        ops.append({"op": "style", "sheet": key[0], "ranges": compress_ranges(cells), **specs[key]})
-    return ops
+        ranges = compress_ranges(cells)
+        spec = dict(specs[key])
+        border = spec.pop("border", None)
+        if border is not None:
+            none = {side: "none" for side, v in border.items() if v == "none"}
+            drawn = {side: v for side, v in border.items() if v != "none"}
+            if none:
+                clears.append({"op": "style", "sheet": key[0], "ranges": ranges, "border": none})
+            if drawn:
+                spec["border"] = drawn
+        if spec:
+            ops.append({"op": "style", "sheet": key[0], "ranges": ranges, **spec})
+    return clears + ops
 
 
 def _write_openpyxl(src: Path, dest: Path, targets: list[_Target], plan: dict[str, Any], d: Any,
-                    views: bool) -> None:
+                    views: bool, named: dict[str, Any] | None = None,
+                    cover: dict[tuple[str, str], str] | None = None,
+                    band: dict[str, list[tuple[int, int]]] | None = None) -> None:
     import warnings
 
     import openpyxl
@@ -263,9 +630,26 @@ def _write_openpyxl(src: Path, dest: Path, targets: list[_Target], plan: dict[st
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         wb = openpyxl.load_workbook(src)
+    # v11c T4-2: a new band cell gets the named cell style a fresh build gives it ("rotm heading"), then its look
+    new_band = {(sheet, r, c) for sheet, cells in (band or {}).items() for r, c in cells}
+    heading_style = styles.named_style_name("heading")
     for t in targets:
+        if (t.sheet, t.row, t.col) in new_band and heading_style in wb.named_styles:
+            wb[t.sheet][t.coord].style = heading_style
         if t.changed:
             styles.apply_attributes(wb[t.sheet][t.coord], t.expected, attributes=t.attributes)
+    # v11b fix pass (F1): the plugin's named styles get the definition a fresh build gives them; the cells keep
+    # their own formats (a cell's look does not come from its named style)
+    for ns in wb._named_styles:
+        want = (named or {}).get(ns.name)
+        if want is None:
+            continue
+        for attr in ("font", "fill", "border", "alignment", "number_format", "protection"):
+            setattr(ns, attr, getattr(want, attr))
+        ns.bind(wb)
+    # v11b fix pass (F2): the two cover texts that name the style; nothing else of the cell changes
+    for (sheet, coord), text in (cover or {}).items():
+        wb[sheet][coord].value = text
     if views:
         for name, sp in plan.items():
             view = d.sheet_view(sp.sheet_type)
@@ -319,7 +703,7 @@ def _report_differences(report: Any, diffs: list[Any], when: str) -> None:
 
 
 def _verify_by_recalc(src: Path, candidate: Path, work: Path, report: Any,
-                      calc_tolerance: float | None = None) -> tuple[bool, Path | None]:
+                      calc_tolerance: float | None = None, intended: Any = None) -> tuple[bool, Path | None]:
     """Recalculate copies of the original and of the candidate in Excel and compare them under the one
     preservation rule (compat.preserved: formulas and typed values exactly, calculated values within
     `calc_tolerance`, cells that hold a volatile function or depend on one left out of the value comparison and
@@ -348,12 +732,58 @@ def _verify_by_recalc(src: Path, candidate: Path, work: Path, report: Any,
     sb = workbook.snapshot(before)
     sa = workbook.snapshot(after)
     report.note("both the original and the result were recalculated in Excel (copies) and compared")
-    diffs = compat.preserved(sb, sa, workbook.Intended(kind="styles_only"), calc_tolerance=tolerance, report=report)
+    diffs = compat.preserved(sb, sa, intended or workbook.Intended(kind="styles_only"), calc_tolerance=tolerance,
+                             report=report)
     if diffs:
         _report_differences(report, diffs, "after recalculation in Excel")
         return False, None
     report.verified["recalculated"] = True
     return True, after
+
+
+_FACING = {"top": ("bottom", -1, 0), "bottom": ("top", 1, 0), "left": ("right", 0, -1), "right": ("left", 0, 1)}
+
+
+def _line(side: Any) -> tuple[Any, Any] | None:
+    """(style, RRGGBB) of an openpyxl Side, or None when it draws nothing."""
+    if side is None or side.style is None:
+        return None
+    rgb = getattr(side.color, "rgb", None) if side.color is not None else None
+    return side.style, (rgb[-6:].upper() if isinstance(rgb, str) else None)
+
+
+def _shared_edge_holds(ws: Any, coord: str, t: Any, by_key: dict[tuple[str, str], Any]) -> bool:
+    """v11b fix pass: Excel keeps one record for the line two cells share, held by the cell that set it last, so
+    the cell beside it reads as having no line there. A border difference holds when every differing side is
+    drawn as expected by the facing side of the neighbour (or a side drawn here is the neighbour's expected line).
+    """
+    from openpyxl.utils.cell import coordinate_from_string, column_index_from_string, get_column_letter
+    from . import styles
+    want_all = (t.expected or {}).get("border") or {}
+    col_letter, row = coordinate_from_string(coord)
+    col = column_index_from_string(col_letter)
+    cell = ws[coord]
+    for side in styles.SIDES:
+        w = want_all.get(side)
+        want = (w["style"], str(w["color"]).upper()) if w else None
+        got = _line(getattr(cell.border, side))
+        if got == want:
+            continue
+        facing, dr, dc = _FACING[side]
+        if row + dr < 1 or col + dc < 1:
+            return False
+        ncoord = f"{get_column_letter(col + dc)}{row + dr}"
+        if want is not None and got is None:
+            if _line(getattr(ws[ncoord].border, facing)) != want:
+                return False
+        elif want is None and got is not None:
+            nt = by_key.get((ws.title, ncoord))
+            nw = ((nt.expected or {}).get("border") or {}).get(facing) if nt is not None else None
+            if nw is None or (nw["style"], str(nw["color"]).upper()) != got:
+                return False
+        else:
+            return False
+    return True
 
 
 def _residual(path: Path, d: Any, plan: dict[str, Any], types: dict[tuple[str, str], str],
@@ -367,6 +797,18 @@ def _residual(path: Path, d: Any, plan: dict[str, Any], types: dict[tuple[str, s
     by_key = {(t.sheet, t.coord): t for t in targets}
     moved: dict[str, list[str]] = {}
     left: dict[tuple[str, str], list[str]] = {}
+    seen: set[tuple[str, str]] = set()
+    loaded: list[Any] = []
+
+    def _edge_ok(sheet: str, coord: str, t: Any) -> bool:
+        if not loaded:
+            import warnings
+            import openpyxl
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                loaded.append(openpyxl.load_workbook(path))
+        return _shared_edge_holds(loaded[0][sheet], coord, t, by_key)
+
     for s in info.sheets:
         sp = plan.get(s.name)
         if sp is None:
@@ -376,11 +818,32 @@ def _residual(path: Path, d: Any, plan: dict[str, Any], types: dict[tuple[str, s
             t = by_key.get(key)
             if t is None:
                 continue
+            seen.add(key)
             if new_types.get(key) != types.get(key):
                 moved.setdefault(s.name, []).append(cell.coord)
             exp = styles.expected_style(d, t.cell_type, sheet_size=sp.size, format_key=t.format_key)
             for m in styles.mismatches(cell, exp, attributes=t.attributes):
+                if m.attribute == "border" and _edge_ok(s.name, cell.coord, t):
+                    continue
                 left.setdefault((s.name, m.attribute), []).append(cell.coord)
+    # v11b fix pass (F4): the empty cells theme styled (a cell type in the manifest) are read too; the iterator
+    # above holds only cells with a value
+    rest = [k for k in by_key if k not in seen and k[0] in plan]
+    for key, cell in _read_cells(path, rest).items():
+        t = by_key[key]
+        exp = styles.expected_style(d, t.cell_type, sheet_size=plan[key[0]].size, format_key=t.format_key)
+        for m in styles.mismatches(cell, exp, attributes=t.attributes):
+            if m.attribute == "border" and _edge_ok(key[0], key[1], t):
+                continue
+            left.setdefault((key[0], m.attribute), []).append(key[1])
+    # v11b fix pass (F1): the plugin's named styles
+    for name in sorted(_named_changes(path, d, manifest)):
+        left.setdefault(("(named styles)", "named style"), []).append(name)
+    # v11c release pass (R5): the band, by the one check audit's S-BAND uses
+    from . import audit
+    for (sheet, _row), coords in audit.band_gaps(path, manifest, d,
+                                                 lambda n: plan[n].size if n in plan else None).items():
+        left.setdefault((sheet, "band"), []).extend(coords)
     for sheet, coords in moved.items():
         report.warning("T-RECLASSIFIED", f"{len(coords)} cells get another cell type when the result is read again",
                        "report this workbook: the classifier must not depend on styles", sheet=sheet,
@@ -408,7 +871,36 @@ def _place(source: Path, dest: Path) -> None:
                              fix="close it in Excel, or give another output with -o") from None
 
 
-def _update_model(src: Path, dest: Path, d: Any, info: Any, report: Any, changed: int) -> None:
+def _place_keeping(source: Path, dest: Path, previous: Path | None) -> None:
+    """_place; the kept copy of the earlier file is removed when placing fails (the earlier file is then unchanged)."""
+    try:
+        _place(source, dest)
+    except BaseException:
+        if previous is not None and previous.exists():
+            previous.unlink()
+        raise
+
+
+def _keep_previous(dest: Path) -> Path | None:
+    """v11b pass 3 (S2): a copy of a file already at the output path, kept until the new manifest is written, so
+    that a failure can put the earlier workbook back beside its earlier manifest; None when no file was there."""
+    if not dest.exists():
+        return None
+    # v11b pass 3 (T1): a unique name created in the same folder, so no file of the user's is overwritten or deleted
+    fd, name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".rotm_prev", dir=dest.parent)
+    os.close(fd)
+    keep = Path(name)
+    try:
+        shutil.copy2(dest, keep)
+    except BaseException:
+        keep.unlink(missing_ok=True)
+        raise
+    return keep
+
+
+def _update_model(src: Path, dest: Path, d: Any, info: Any, report: Any, changed: int,
+                  style_whole: bool = True, previous: Path | None = None,
+                  band: dict[str, list[tuple[int, int]]] | None = None) -> None:
     """Manifest beside the result (dictionary fields) and reports/status.json when the result is in a model folder."""
     from . import common, manifest, modelfolder
     if info.manifest is not None:
@@ -416,12 +908,58 @@ def _update_model(src: Path, dest: Path, d: Any, info: Any, report: Any, changed
         data["workbook"] = dest.name
         data["dictionary_sha256"] = d.sha256
         data["dictionary_applied"] = list(d.applied)
+        if band:
+            # v11c (slice 2): the band cells theme added are typed cells from now on, as in a fresh build
+            ct = {k: list(v) for k, v in (data.get("cell_types") or {}).items()}
+            for sheet, coords in band.items():
+                ct.setdefault(sheet, []).extend([rng, "heading"] for rng in compress_ranges(coords))
+            data["cell_types"] = ct
+        if getattr(d, "style_name", None) and style_whole:
+            data["style"] = d.style_name           # v11: the style theme applied, read by the next audit
+        elif getattr(d, "style_name", None):
+            data.pop("style", None)                # v11 round 1: a style not applied whole is not recorded
+            report.warning("T-STYLE-PARTIAL", f"style {d.style_name} was not applied to every cell (see T-RESIDUAL), "
+                           "so the manifest does not name it", "fix the cells T-RESIDUAL names, then run theme again")
+        else:
+            data.pop("style", None)
         data["updated_at"] = common.now_iso()
         try:
             manifest.write_manifest(dest, data)
             report.note(f"manifest {manifest.manifest_path(dest).name} written (dictionary fields updated)")
-        except common.RotmError as exc:
-            report.note(f"manifest not written: {exc.line()}")
+        except (common.RotmError, OSError) as exc:
+            # v11b pass 2 (R3), pass 3 (S2): a copy is never left without its manifest, and a manifest is never
+            # left without its workbook: the folder keeps the earlier pair (the file that was at the output path
+            # is put back) or, when there was none, the new copy is removed. A caught error is an error.
+            why = exc.line() if isinstance(exc, common.RotmError) else str(exc)
+            copy = Path(os.path.abspath(dest)) != Path(os.path.abspath(src))
+            if copy:
+                try:
+                    if previous is not None:
+                        os.replace(previous, dest)
+                        previous = None
+                        what = "the file that was at the output path was put back, beside its earlier manifest"
+                    else:
+                        dest.unlink()
+                        what = "the copy was removed"
+                    report.data["written"] = False
+                except OSError as exc2:
+                    if previous is not None:
+                        # v11c release pass (R3): the earlier file stays in its recovery copy, which is kept
+                        what = (f"the file that was at the output path could not be put back ({exc2}); it is kept "
+                                f"in {previous}: copy it over {dest.name} by hand")
+                        report.data["recovery_copy"] = str(previous)
+                        previous = None
+                    else:
+                        what = f"the copy could not be removed ({exc2}); remove {dest.name} by hand"
+            else:
+                what = ("the workbook was written, its manifest still holds the earlier dictionary fields"
+                        + (f" (backup: {Path(report.data['backup']).name})" if report.data.get("backup") else ""))
+            report.error("T-MANIFEST", f"the manifest beside {dest.name} could not be written ({why}); {what}",
+                         "make the folder writable (close the manifest in any editor), then run theme again")
+            return
+        finally:
+            if previous is not None and previous.exists():
+                previous.unlink()
     root = modelfolder.find_model_root(dest)
     if root is None:
         return
@@ -476,10 +1014,13 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
                    dictionary: Any = None, use: Sequence[str] = (), number_formats: bool = False,
                    borders: bool = False, views: bool = False, dry_run: bool = False,
                    strict: bool = False, align: bool = False, raw_sheets: Sequence[str] | None = None,
-                   verify: bool | None = None, calc_tolerance: float | None = None) -> Any:
+                   verify: bool | None = None, calc_tolerance: float | None = None,
+                   style: str | None = None) -> Any:
     """Returns a common.Report (data: cells changed per sheet and attribute; output path).
     `dictionary` is a lib.dictionary.Dictionary, a path of an override file, or None (the model folder's
-    override when the workbook sits in a model folder, else the plugin dictionary). `verify` (default: when
+    override when the workbook sits in a model folder, else the plugin dictionary). `style` (v11, --style): a
+    whole look of the dictionary, applied before `use` and the override; without it the style the workbook's
+    manifest records, else none. `verify` (default: when
     Excel is available) recalculates copies of both files in Excel before the value comparison.
     `calc_tolerance`: relative tolerance for calculated values in that comparison (default
     workbook.DEFAULT_CALC_TOLERANCE); typed values are compared exactly."""
@@ -491,7 +1032,15 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
         raise common.Refusal("give -o or --in-place, not both", key="out",
                              fix="-o writes a new file; --in-place replaces the workbook after keeping a .bak copy")
     info = workbook.open_workbook(src)
-    d = _load_dictionary(src, dictionary, use)
+    from . import dictionary as dict_mod
+    style_name = style if style is not None and str(style).strip() else dict_mod.manifest_style(info.manifest)
+    d = _load_dictionary(src, dictionary, use, style_name)
+    from . import styles as styles_mod
+    no_band = styles_mod.has_band(d) and not info.manifest
+    if no_band:
+        # v11c (slice 2): no manifest, so no band can be placed; a filled heading cell alone would show white text
+        # running over white cells. The heading gets no fill and the base heading font colour instead.
+        d = styles_mod.without_band(d)
     dest = src if in_place else _check_out(src, Path(os.path.abspath(common.native_path(out))) if out is not None
                                            else _default_out(src))
     raw = set(raw_sheets or ())
@@ -502,8 +1051,47 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
     plan = classify.plan_workbook(info, d, info.manifest, raw_sheets=raw or None)
     types = classify.classify_workbook(info, info.manifest, raw_sheets=raw or None)
     attributes = _attributes(number_formats, borders, align)
-    targets = _targets(info, d, plan, types, attributes, report)
+    band = _band_additions(info, d, plan)                  # v11c (slice 2)
+    if no_band:
+        report.warning("T-BAND-NONE", f"{'style ' + d.style_name if d.style_name else 'the dictionary'} draws "
+                       "headings as a band across the sheet, which needs the manifest of a built model to know "
+                       "where each band ends; this workbook has none, so headings get no fill and the base heading "
+                       "font colour (dark text) instead of white text on one filled cell",
+                       "to get the band, rebuild the model with rotm.py build --style; otherwise nothing to do")
+    targets = _targets(info, d, plan, types, attributes, report, band)
     changed = [t for t in targets if t.changed]
+    if band:
+        n = sum(len(v) for v in band.values())
+        report.info("T-BAND", f"{n} band cells {'would be' if dry_run else 'are'} added: the look gives headings a "
+                    "fill, so each heading row is filled to the band end, as a fresh build does", "",
+                    data={"band": {k: compress_ranges(v) for k, v in band.items()}})
+    report.data["band_added"] = {k: compress_ranges(v) for k, v in band.items()}
+    _refuse_partial_style(d, targets)            # v11 round 1 (W1): the whole style, or nothing
+    named = _named_changes(src, d, info.manifest)          # v11b fix pass (F1)
+    # v11c release pass (R1, R2): with no style named and none recorded in the manifest, theme keeps the rules of
+    # 0.10.2: it leaves the plugin's named cell styles as they are (a run that changes no cell writes no workbook)
+    # and writes the manifest only when it writes a restyled workbook.
+    published = not style_name
+    if named and published:
+        report.warning("T-NAMED-STYLES-DIFFER", f"{len(named)} of the plugin's named cell styles differ from the "
+                       f"definition a fresh build gives them ({', '.join(sorted(named))}); with no style named, "
+                       "theme leaves named cell styles as they are",
+                       "to rewrite them on purpose, name the look: rotm.py theme <workbook> --style <name> (for the "
+                       "default look: --style maximus)", data={"named_styles": sorted(named)})
+        named = {}
+    cover = _cover_texts(info, plan, d, report)            # v11b fix pass (F2)
+    intended = workbook.Intended(kind="styles_only", texts=dict(cover))
+    if named:
+        report.info("T-NAMED-STYLES", f"{len(named)} of the plugin's named styles {'would get' if dry_run else 'get'} "
+                    f"the definition a fresh build gives them: {', '.join(sorted(named))}", "")
+    for (sheet, coord), text in sorted(cover.items()):
+        report.info("T-COVER-STYLE", f"{'would be' if dry_run else 'set to'} '{text}' (the cover names the style "
+                    "theme applies, as the manifest does)", "", sheet=sheet, cell=coord)
+    if d.style_name:
+        extra = style_attributes(d)
+        also = sorted({a for v in extra.values() for a in v})
+        report.note(f"style {d.style_name} applied: font, size, colour, bold, italic and fill"
+                    + (f", and the {' and '.join(x.replace('_', ' ') + 's' for x in also)} it sets" if also else ""))
 
     # what changes, per sheet
     sheets_data: dict[str, Any] = {}
@@ -533,9 +1121,10 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
     report.data.update({
         "workbook": src.as_posix(), "output": dest.as_posix(), "in_place": in_place, "dry_run": dry_run,
         "written": False, "writer": None, "attributes": list(attributes), "views": views,
-        "dictionary": {"sha256": d.sha256, "applied": list(d.applied)}, "fragile_parts": fragile,
+        "dictionary": {"sha256": d.sha256, "applied": list(d.applied), "style": d.style_name}, "fragile_parts": fragile,
         "excel_available": status.available, "cells": len(targets), "cells_changed": len(changed),
-        "sheets": sheets_data, "backup": None})
+        "sheets": sheets_data, "backup": None, "named_styles_changed": sorted(named),
+        "cover_texts": {f"{s}!{c}": v for (s, c), v in sorted(cover.items())}})
     report.note("sizes: " + "; ".join(f"{n} {sp.size} ({sp.reason})" for n, sp in plan.items()))
 
     if use_excel and not status.available:
@@ -550,14 +1139,31 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
         report.note("dry run: nothing was written")
         report.finish(strict)
         return report
-    if not changed and not views:
+    if not changed and not views and not named and not cover and not band:
         report.info("T-UNCHANGED", "no cell needed a change", "")
+        if published:
+            # v11c release pass (R1, R2): as 0.10.2: in place nothing is written; -o gets a copy of the original
+            # and no manifest is written or changed
+            if not in_place:
+                _place(src, dest)
+                report.data["written"] = True
+                report.note(f"{dest.name} is a copy of the original")
+            report.finish(strict)
+            _follow_up_note(report, dest, dictionary, use, raw_sheets, d.style_name, styles_mod.has_band(d))
+            return report
+        previous = None
         if not in_place:
-            _place(src, dest)
+            previous = _keep_previous(dest) if info.manifest is not None else None
+            _place_keeping(src, dest, previous)
             report.data["written"] = True
             report.note(f"{dest.name} is a copy of the original")
         report.finish(strict)
-        _follow_up_note(report, dest, dictionary, use, raw_sheets)
+        if info.manifest is not None:
+            # v11b fix pass (F3): the manifest still records the style and dictionary theme applied, beside the
+            # copy and in place
+            _update_model(src, dest, d, info, report, 0, previous=previous, band=band)
+            report.finish(strict)
+        _follow_up_note(report, dest, dictionary, use, raw_sheets, d.style_name, styles_mod.has_band(d))
         return report
 
     do_verify = status.available if verify is None else (bool(verify) and status.available)
@@ -571,7 +1177,8 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
         candidate = work / f"themed{src.suffix}"
         if use_excel:
             report.data["writer"] = "excel"
-            ops = _excel_ops(targets, d, plan)
+            ops = _excel_ops(targets, d, plan) + _named_ops(named)
+            ops += [{"op": "value", "sheet": s, "cell": c, "value": v} for (s, c), v in sorted(cover.items())]
             if ops:
                 res = excel.apply_edits(src, ops, out=candidate)
                 if not res.ok:
@@ -585,12 +1192,13 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
                                "Gridlines, View > Zoom > 100%")
         else:
             report.data["writer"] = "openpyxl"
-            _write_openpyxl(src, candidate, targets, plan, d, views)
-        # 4. comparison without recalculation: formulas and typed values (and the parts)
+            _write_openpyxl(src, candidate, targets, plan, d, views, named, cover, band)
+        # 4. comparison without recalculation: formulas and typed values (and the parts); the cover texts that
+        # name the style may change, to exactly the new text
         before = workbook.snapshot(src)
         after = workbook.snapshot(candidate)
         after.has_cached_values = False
-        diffs = workbook.compare(before, after, workbook.Intended(kind="styles_only"))
+        diffs = workbook.compare(before, after, intended)
         if diffs and use_excel:
             diffs = _settle_with_excel(src, candidate, diffs, report)
         if diffs:
@@ -599,7 +1207,7 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
             return report
         deliver = candidate
         if do_verify:
-            ok, recalculated = _verify_by_recalc(src, candidate, work, report, tolerance)
+            ok, recalculated = _verify_by_recalc(src, candidate, work, report, tolerance, intended)
             if not ok:
                 report.finish(strict)
                 return report
@@ -611,19 +1219,29 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
             report.info("T-NOT-RECALC", f"{why}: formulas and typed values were compared and are equal; cached "
                         f"values were not compared after recalculation{tail}", "")
         # 5. the result against the dictionary
-        _residual(deliver, d, plan, types, targets, raw or None, info.manifest, report)
+        left = _residual(deliver, d, plan, types, targets, raw or None, info.manifest, report)
+        if left and d.style_name:
+            # v11b fix pass (F4): a style is applied whole or not at all; the result is not placed
+            report.error("T-STYLE-INCOMPLETE", f"style {d.style_name} was not applied whole: {left} cells or named "
+                         "styles still differ from it after theme (see T-RESIDUAL); nothing was written",
+                         "fix what T-RESIDUAL names (a protected sheet, a cell style Excel keeps), then run theme "
+                         "again")
+            report.finish(strict)
+            return report
         # 6. deliver
         if in_place:
             stamp = time.strftime("%Y%m%d_%H%M%S")
             backup = src.with_name(f"{src.stem}.bak_{stamp}{src.suffix}")
             shutil.copy2(src, backup)
             report.data["backup"] = backup.as_posix()
-        _place(deliver, dest)
+        previous = _keep_previous(dest) if not in_place and info.manifest is not None else None
+        _place_keeping(deliver, dest, previous)
         report.data["written"] = True
         report.finish(strict)
-        _update_model(src, dest, d, info, report, len(changed))
+        _update_model(src, dest, d, info, report, len(changed), style_whole=(left == 0), previous=previous,
+                      band=band)
         report.finish(strict)
-        _follow_up_note(report, dest, dictionary, use, raw_sheets)
+        _follow_up_note(report, dest, dictionary, use, raw_sheets, d.style_name, styles_mod.has_band(d))
         return report
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -633,12 +1251,27 @@ FOLLOW_UP_RULES = "S-FONT,S-SIZE,S-FILL,S-FONTCOLOR,S-BOLD"   # the style rules 
 
 
 def follow_up_command(output: Path, dictionary: Any = None, use: Sequence[str] = (),
-                      raw_sheets: Sequence[str] | None = None) -> str:
+                      raw_sheets: Sequence[str] | None = None, style: str | None = None,
+                      band: bool = False) -> str:
     """The audit command that checks theme's result with the look theme applied (v5, C-sol-11): the style rules,
-    each --use NAME and the --dictionary file theme was given (and --raw-sheets when given), so that the audit
-    loads the same dictionary as theme."""
+    --style NAME (v11) when theme applied a style, each --use NAME and the --dictionary file theme was given (and
+    --raw-sheets when given), so that the audit loads the same dictionary as theme."""
     from . import audit, common
-    args = [output.as_posix(), "--strict", "--rules", FOLLOW_UP_RULES]
+    rules = FOLLOW_UP_RULES
+    if style:
+        # v11 round 1 (W1): a style that sets number formats can also break S-NUMFMT (borders are not audited)
+        from . import dictionary as dict_mod
+        try:
+            d = dict_mod.load_dictionary(style=str(style))
+            if any("number_format" in v for v in style_attributes(d).values()):
+                rules += ",S-NUMFMT"
+        except common.RotmError:
+            pass
+    if band:
+        rules += ",S-BAND"                      # v11c release pass (R5): a look that draws bands
+    args = [output.as_posix(), "--strict", "--rules", rules]
+    if style:
+        args += ["--style", str(style)]
     for name in use or ():
         args += ["--use", str(name)]
     if isinstance(dictionary, (str, os.PathLike)):
@@ -649,10 +1282,10 @@ def follow_up_command(output: Path, dictionary: Any = None, use: Sequence[str] =
 
 
 def _follow_up_note(report: Any, dest: Path, dictionary: Any, use: Sequence[str],
-                    raw_sheets: Sequence[str] | None) -> None:
+                    raw_sheets: Sequence[str] | None, style: str | None = None, band: bool = False) -> None:
     """The last note of the report: the follow-up audit command, when the result exists."""
     if report.data.get("written") or (report.data.get("in_place") and dest.is_file()):
-        report.note("follow-up audit: " + follow_up_command(dest, dictionary, use, raw_sheets))
+        report.note("follow-up audit: " + follow_up_command(dest, dictionary, use, raw_sheets, style, band))
 
 
 def add_theme_arguments(p: argparse.ArgumentParser) -> None:
@@ -661,6 +1294,9 @@ def add_theme_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--in-place", action="store_true", help="replace the workbook (a .bak_<time>.xlsx copy is kept)")
     p.add_argument("--dictionary", help="project override file (style_overrides.json format)")
     p.add_argument("--use", action="append", default=[], metavar="NAME", help="named override, e.g. input_blue_font")
+    p.add_argument("--style", metavar="NAME",
+                   help="whole look of the dictionary (maximus, bw, candy, cfi, mckinsey, 365career or an alias); "
+                        "default: the style the workbook's manifest records, else none")
     p.add_argument("--number-formats", action="store_true", help="also set number formats")
     p.add_argument("--borders", action="store_true", help="also set borders")
     p.add_argument("--views", action="store_true", help="also set gridlines and zoom")
@@ -684,5 +1320,6 @@ def run_theme(args: argparse.Namespace) -> int:
                             views=args.views, dry_run=args.dry_run, strict=args.strict,
                             align=getattr(args, "align", False), raw_sheets=raw or None,
                             verify=False if getattr(args, "no_verify", False) else None,
-                            calc_tolerance=getattr(args, "calc_tolerance", None))
+                            calc_tolerance=getattr(args, "calc_tolerance", None),
+                            style=getattr(args, "style", None))
     return report.emit(args.json, quiet=getattr(args, "quiet", False))

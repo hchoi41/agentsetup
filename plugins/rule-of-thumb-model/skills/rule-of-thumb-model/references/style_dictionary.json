@@ -1298,5 +1298,481 @@
     }
    }
   }
+ },
+ "styles": {
+  "maximus": {
+   "aliases": [
+    "suit-and-tie"
+   ],
+   "meaning": "the plugin's default look, unchanged: grey column and row headers, a pale yellow input fill, black text, a failing check in red",
+   "source": "MAXV11 (the name Maximus/Suit-and-tie); PM (exactly the present default look, the default when no style is named)",
+   "sources": {
+    "MAXV11": "The owner's note of 2026-12-05 (not shipped with the plugin): the five style names with their aliases (Barebone/black-and-white/bw/BW, Maximus/Suit-and-tie, Candy, CFI, McKinsey) and the setting With merge / Without merge. It names the styles; it gives no values.",
+    "PM": "Drafts by the project manager of the v11 build (the builder's brief, section 3.1; not shipped with the plugin); not the owner's own values; listed for Max to decide."
+   },
+   "set": {}
+  },
+  "bw": {
+   "aliases": [
+    "barebone",
+    "black-and-white",
+    "BW"
+   ],
+   "meaning": "black and white: no fill anywhere, every font colour 000000; column headers bold with a thin black bottom rule; inputs marked by a thin black box; notes in italic black; a failing check shows FAIL or ALERT in bold black, with no [Red] in the number format",
+   "source": "MAXV11 (the name Barebone/black-and-white/bw/BW); PM (the draft values)",
+   "note": "Reduced: the check cells are bold whether they show OK or FAIL, because a conditional format (bold only on FAIL) would be a hidden rule the audit reports (S-CF).",
+   "sources": {
+    "MAXV11": "The owner's note of 2026-12-05 (not shipped with the plugin): the five style names with their aliases (Barebone/black-and-white/bw/BW, Maximus/Suit-and-tie, Candy, CFI, McKinsey) and the setting With merge / Without merge. It names the styles; it gives no values.",
+    "PM": "Drafts by the project manager of the v11 build (the builder's brief, section 3.1; not shipped with the plugin); not the owner's own values; listed for Max to decide."
+   },
+   "set": {
+    "colors": {
+     "fail_text": {
+      "value": "000000",
+      "source": "PM (bw: no red; a failing check is black)"
+     }
+    },
+    "number_formats": {
+     "check": {
+      "value": "\"FAIL\";\"FAIL\";\"OK\"",
+      "source": "PM (bw: the check format without [Red])"
+     },
+     "alert": {
+      "value": "\"ALERT\";\"ALERT\";\"OK\"",
+      "source": "PM (bw: the alert format without [Red])"
+     }
+    },
+    "cell_types": {
+     "input": {
+      "fill": {
+       "value": null,
+       "source": "PM (bw: no fill)"
+      },
+      "border": {
+       "value": {
+        "left": {
+         "style": "thin",
+         "color": "text"
+        },
+        "right": {
+         "style": "thin",
+         "color": "text"
+        },
+        "top": {
+         "style": "thin",
+         "color": "text"
+        },
+        "bottom": {
+         "style": "thin",
+         "color": "text"
+        }
+       },
+       "source": "PM (bw: inputs marked by a thin black box border)"
+      }
+     },
+     "col_header": {
+      "fill": {
+       "value": null,
+       "source": "PM (bw: no fill)"
+      },
+      "border": {
+       "value": {
+        "bottom": {
+         "style": "thin",
+         "color": "text"
+        }
+       },
+       "source": "PM (bw: headers bold with a thin black bottom rule)"
+      }
+     },
+     "row_header": {
+      "fill": {
+       "value": null,
+       "source": "PM (bw: no fill)"
+      }
+     },
+     "unit": {
+      "fill": {
+       "value": null,
+       "source": "PM (bw: no fill)"
+      }
+     },
+     "note": {
+      "font_color": {
+       "value": "text",
+       "source": "PM (bw: notes in black)"
+      },
+      "italic": {
+       "value": true,
+       "source": "PM (bw: notes in italic)"
+      }
+     },
+     "check": {
+      "bold": {
+       "value": true,
+       "source": "PM (bw: a failing check in bold black; see the style's note)"
+      }
+     },
+     "alert": {
+      "bold": {
+       "value": true,
+       "source": "PM (bw: a failing check in bold black; see the style's note)"
+      }
+     }
+    }
+   }
+  },
+  "candy": {
+   "meaning": "the look of the owner's reference workbook: typed values (inputs) in blue on a pale yellow fill, each in a thin box; links to another sheet in green (cells of type import; a row label or column header that is itself a reference keeps its own look); plain column headers, not bold and with no fill, with a thin rule above and below; no fill on row labels and units; section titles (cells of type heading) in white bold text on a navy band across the sheet",
+   "source": "MAXV11 (the name Candy); MAXPHOTO (what the look is); PM (four of the five colour values: estimates from the photos, for the owner to replace; the white of the band text is as the photos show)",
+   "note": "The five colours sit in one block (colors.candy_blue, colors.candy_input_fill, colors.candy_green, colors.candy_navy, colors.candy_band_text) for the owner to edit; the cell types only point at them. The navy band follows the general rule \"a heading with a fill is a band\" (style-dictionary.md): every heading row is filled from column B to the band end of its sheet (the end of the widest column-header run, or further where a heading text reaches further).",
+   "sources": {
+    "MAXV11": "The owner's note of 2026-12-05 (not shipped with the plugin): the five style names with their aliases (Barebone/black-and-white/bw/BW, Maximus/Suit-and-tie, Candy, CFI, McKinsey) and the setting With merge / Without merge. It names the styles; it gives no values.",
+    "MAXPHOTO": "The owner's eight photos of 2026-12-06 of his reference workbook (not shipped with the plugin): the look of each kind of cell (only the look is taken).",
+    "PM": "Estimates by the project manager of v11c from the owner's photos (not shipped with the plugin): colour values read from a few samples of the photos, for the owner to replace with the exact values."
+   },
+   "set": {
+    "colors": {
+     "candy_blue": {
+      "value": "4472C4",
+      "source": "MAXPHOTO; PM: an estimate from three samples of thin text"
+     },
+     "candy_input_fill": {
+      "value": "FFFFCC",
+      "source": "MAXPHOTO; PM: an estimate from two samples of the fill"
+     },
+     "candy_green": {
+      "value": "008000",
+      "source": "MAXPHOTO; PM: an estimate from two samples of thin text; changed from 00B050 to 008000 because 00B050 has a contrast of 2.87 to 1 on white, too low for small text, and the lightness of the photo samples fits a darker green"
+     },
+     "candy_navy": {
+      "value": "1F3864",
+      "source": "MAXPHOTO; PM: an estimate from six samples of the band in five photos"
+     },
+     "candy_band_text": {
+      "value": "FFFFFF",
+      "source": "MAXPHOTO: white text on the band"
+     }
+    },
+    "cell_types": {
+     "input": {
+      "font_color": {
+       "value": "candy_blue",
+       "source": "MAXPHOTO: the workbook's legend, \"Assumption\""
+      },
+      "fill": {
+       "value": "candy_input_fill",
+       "source": "MAXPHOTO: the workbook's legend, \"Assumption\""
+      },
+      "border": {
+       "value": {
+        "left": {
+         "style": "thin",
+         "color": "rule_line"
+        },
+        "right": {
+         "style": "thin",
+         "color": "rule_line"
+        },
+        "top": {
+         "style": "thin",
+         "color": "rule_line"
+        },
+        "bottom": {
+         "style": "thin",
+         "color": "rule_line"
+        }
+       },
+       "source": "MAXPHOTO: each assumption cell is boxed (a thin box, the same shape as the boxed input of bw)"
+      }
+     },
+     "import": {
+      "font_color": {
+       "value": "candy_green",
+       "source": "MAXPHOTO: the workbook's legend, \"Formula / Link (another tab)\""
+      }
+     },
+     "col_header": {
+      "fill": {
+       "value": null,
+       "source": "MAXPHOTO: the time header has no fill"
+      },
+      "bold": {
+       "value": false,
+       "source": "MAXPHOTO: the time header is not bold"
+      },
+      "border": {
+       "value": {
+        "top": {
+         "style": "thin",
+         "color": "rule_line"
+        },
+        "bottom": {
+         "style": "thin",
+         "color": "rule_line"
+        }
+       },
+       "source": "MAXPHOTO: the photos show a thin rule above and below the column headers; PM: the colour is the PM's choice, rule_line, the same as the input box, because two colours cannot share one edge"
+      }
+     },
+     "row_header": {
+      "fill": {
+       "value": null,
+       "source": "MAXPHOTO: row labels have no fill"
+      }
+     },
+     "unit": {
+      "fill": {
+       "value": null,
+       "source": "MAXPHOTO: the unit column has no fill"
+      }
+     },
+     "heading": {
+      "fill": {
+       "value": "candy_navy",
+       "source": "MAXPHOTO: section titles sit on a navy band across the sheet"
+      },
+      "font_color": {
+       "value": "candy_band_text",
+       "source": "MAXPHOTO: section titles sit on a navy band across the sheet, in white text"
+      }
+     }
+    }
+   }
+  },
+  "cfi": {
+   "meaning": "CFI's look, measured from CFI's own workbooks and read in CFI's modelling guide (the plugin is not affiliated with CFI): typed numbers in blue 3271D2 with no fill; titles in that blue on a light-blue fill D9E5F7; column headers with no fill and a medium blue rule under them; row labels and units with no fill; totals not bold, with a hairline above; notes in black. Formulas, links and headings keep the plugin's base look, which already has the measured value (black, no fill). Checks keep the base look too, but because their measurement was weak (italic in 71.6% of check cells, found by a weak detector), not because the base is the measured value.",
+   "source": "MAXV11 (the name CFI); MAXV11B (rework from evidence); CFIWB (measured); CFIGUIDE and CFIWEB (published); PM (the choices where the evidence gives two candidates)",
+   "note": "The plugin's own choices (PM): the medium blue header rule over the base thin grey rule (the workbooks show a medium rule in 83 of 183 and none in 70); the title fill D9E5F7 over BDD1F1 (the second candidate). Links to other sheets stay black (black in 20 of the 31 workbooks that have at least three such links (34 have any), green in 9); CFI's guide (p. 83) recommends black and calls green 'starting to become more common': --use links_green gives the green variant. What CFI's look has and a style cannot hold: the font Open Sans at size 10 (the plugin keeps Arial 8 or 9); a navy band row above the title; the title in B3 on a light-blue band across the row (the plugin writes the title in B1 and fills the title cell; with merge_headings the title cell is merged, so the fill shows across the merged range); number formats with brackets for negatives and an en dash for zero.",
+   "sources": {
+    "MAXV11": "The owner's note of 2026-12-05 (not shipped with the plugin): the five style names with their aliases (Barebone/black-and-white/bw/BW, Maximus/Suit-and-tie, Candy, CFI, McKinsey) and the setting With merge / Without merge. It names the styles; it gives no values.",
+    "MAXV11B": "The owner's instruction of 2026-12-06 (not shipped with the plugin): rework the CFI and McKinsey looks from what can be found on the web and on the owner's PC, and add a style for 365careers ('365career', as the owner writes it). It names the work; it gives no values.",
+    "CFIWB": "A count of CFI's own workbooks on the owner's PC, 2026-12-06 (not shipped with the plugin): 253 workbooks of the owner's CFI template library and 21 CFI course workbook families, read cell by cell by a script that sorts cells into roles (typed numbers, formulas, column headers, row labels, titles, totals, notes, checks). A count 'in N of M workbooks' is the number of workbooks in which the value is the most common one for that role. The roles are found by rules of thumb, not marked by CFI.",
+    "CFIGUIDE": "CFI's Financial Modeling Guidelines (PDF, 97 pages; the copy in the owner's CFI library, also published on corporatefinanceinstitute.com), pages 28 to 86 quoted, and its figures on pages 58, 76 and 85 (Fig 48, 61, 69) judged by eye, not measured.",
+    "CFIWEB": "Three pages of corporatefinanceinstitute.com read on 2026-12-06 (cool Excel spreadsheets; 3-statement model; monthly cash flow forecast model): blue for hard-coded numbers and historical figures, black for formulas, green for references to other worksheets.",
+    "PM": "Decisions by the project manager of the v11 build where the evidence does not decide (the builder's brief of 2026-12-06, section 3; not shipped with the plugin); not the owner's own values; listed for Max to decide."
+   },
+   "set": {
+    "colors": {
+     "cfi_input_blue": {
+      "value": "3271D2",
+      "source": "CFIWB, measured: 3271D2 is the font colour of 69.4% of 26,946 typed numeric constants in the library and the most common in 186 of 244 workbooks (course: 90.8%, 17 of 21 workbooks)."
+     },
+     "cfi_title_fill": {
+      "value": "D9E5F7",
+      "source": "CFIWB, measured: D9E5F7 fills 44.9% of title cells (the most common in 97 workbooks); BDD1F1 fills 24.4% (the most common in 100 workbooks). PM decision for D9E5F7 by the share of cells; BDD1F1 is the other candidate."
+     }
+    },
+    "cell_types": {
+     "input": {
+      "font_color": {
+       "value": "cfi_input_blue",
+       "source": "CFIWB, measured: 69.4% of 26,946 typed numeric constants, the most common in 186 of 244 workbooks; CFIGUIDE p. 83, published: 'we recommend blue font for inputs and black font for formulas or links'."
+      },
+      "fill": {
+       "value": null,
+       "source": "CFIWB, measured: no fill on 97.4% of typed numeric constants; no fill is the most common in 231 of 244 workbooks."
+      }
+     },
+     "col_header": {
+      "fill": {
+       "value": null,
+       "source": "CFIWB, measured: no fill on 93.4% of 6,653 column-header cells; no fill is the most common in 164 of 183 workbooks; the base grey D9D9D9 was not found."
+      },
+      "border": {
+       "value": {
+        "bottom": {
+         "style": "medium",
+         "color": "cfi_input_blue"
+        }
+       },
+       "source": "CFIWB, measured plurality: a medium bottom rule is the most common in 83 of 183 workbooks (61 of them in 3271D2), no rule in 70; CFIGUIDE's figures show a thick blue rule under the header row. PM decision between this and the base thin grey rule, the second candidate."
+      }
+     },
+     "row_header": {
+      "fill": {
+       "value": null,
+       "source": "CFIWB, measured: no fill on 97.4% of 8,555 row-label cells; no fill is the most common in 228 of 229 workbooks."
+      }
+     },
+     "unit": {
+      "fill": {
+       "value": null,
+       "source": "CFIWB, inferred: the units columns seen have no fill and follow the row labels; units were not counted as a role of their own."
+      }
+     },
+     "title": {
+      "font_color": {
+       "value": "cfi_input_blue",
+       "source": "CFIWB, measured: 3271D2 on 84.1% of title cells, the most common in 222 of 253 workbooks."
+      },
+      "fill": {
+       "value": "cfi_title_fill",
+       "source": "CFIWB, measured: 93.5% of title cells are filled, mostly with three light blues; the shade is cfi_title_fill."
+      }
+     },
+     "total": {
+      "border": {
+       "value": {
+        "top": {
+         "style": "hair",
+         "color": "text"
+        }
+       },
+       "source": "CFIWB, measured: a rule above the total in 89 of 102 workbooks; a hair rule in 49, a thin rule in 39; course: a hair rule in 12 of 13 workbooks; the colour black or automatic in every case of 0.5% or more. CFIGUIDE's figures show a dotted hairline above subtotals."
+      },
+      "bold": {
+       "value": false,
+       "source": "CFIWB, measured: total values not bold in 70 of 102 workbooks. CFIGUIDE's figures are split: Fig 61 shows bold subtotals, Fig 69 does not."
+      }
+     },
+     "note": {
+      "font_color": {
+       "value": "text",
+       "source": "CFIWB, measured: 000000 on 90.6% of note cells outside the cover copyright block (1,590 of 1,755)."
+      }
+     }
+    }
+   }
+  },
+  "mckinsey": {
+   "meaning": "a look that follows the colour words of McKinsey's own model guide and the text and rule colours of McKinsey's public report exhibits (the plugin is not affiliated with McKinsey; no McKinsey workbook was measured): inputs on a yellow fill, links on a light-blue fill (cells of type link or import; a row label or column header that is itself a reference keeps its own look), calculations white; black text with footnotes in grey 656565; no fill on column headers, row labels and units; the base thin grey rule under column headers. The shades of yellow (the plugin's base input fill FFF2CC) and blue (DDEBF7) are the plugin's, not measured McKinsey values.",
+   "source": "MAXV11 (the name McKinsey); MAXV11B (rework from evidence); MCKGUIDE (published, colour words); MCKEXH (measured, report exhibits); PM (the shades and the fill reading)",
+   "note": "Not set, so the base look holds: the input fill (the guide says 'highlighted in yellow' and gives no shade, so the plugin's base pale yellow FFF2CC stands for it); the input font (the guide marks inputs by the highlight only); title, heading and column-header text in black (000000 on 87.9% of the characters on the 226 pages that hold an exhibit, body text on those pages included, the most common text colour in 14 of 14 reports; emphasis is by weight); the column-header rule (the base 808080 lies inside the measured grey hairlines 656565 to B3B3B3); totals, checks and alerts (no McKinsey source formats them). The link fill DDEBF7 is for Max to confirm; a measured McKinsey workbook would replace it. What McKinsey's look has and a style cannot hold: McKinsey's own fonts; emphasis by Medium weight; the model's column layout; chart colours.",
+   "sources": {
+    "MAXV11": "The owner's note of 2026-12-05 (not shipped with the plugin): the five style names with their aliases (Barebone/black-and-white/bw/BW, Maximus/Suit-and-tie, Candy, CFI, McKinsey) and the setting With merge / Without merge. It names the styles; it gives no values.",
+    "MAXV11B": "The owner's instruction of 2026-12-06 (not shipped with the plugin): rework the CFI and McKinsey looks from what can be found on the web and on the owner's PC, and add a style for 365careers ('365career', as the owner writes it). It names the work; it gives no values.",
+    "MCKGUIDE": "McKinsey & Company's user guide to the DCF valuation model sold with the book Valuation (Koller, Goedhart, Wessels), read on 2026-12-06 in third-party uploads of its 2005, 2010 and 2015 versions (the colour sentences in the 2010 version only), not obtained from McKinsey or the publisher. It names colours in words only, with no hex values: 'All input cells are highlighted in yellow.' and 'yellow for inputs, blue for links, and white for calculations'. The model itself was not obtained.",
+    "MCKEXH": "The exhibits of 14 McKinsey report PDFs (2023 to 2025) on the owner's PC, measured on 2026-12-06 by a script as text colours and rules (469,064 characters on 226 exhibit pages). They are charts and tables in reports, not a model: no McKinsey workbook was found or measured.",
+    "PM": "Decisions by the project manager of the v11 build where the evidence does not decide (the builder's brief of 2026-12-06, section 3; not shipped with the plugin); not the owner's own values; listed for Max to decide."
+   },
+   "set": {
+    "colors": {
+     "mck_link_fill": {
+      "value": "DDEBF7",
+      "source": "PM decision, for Max to confirm; a measured McKinsey workbook would replace it. MCKGUIDE, published: 'yellow for inputs, blue for links, and white for calculations'; no shade is given and the guide does not say fill or font. Read as a fill by the parallel with 'highlighted in yellow'; the shade is the plugin's choice."
+     },
+     "note_text": {
+      "value": "656565",
+      "source": "MCKEXH, measured: footnotes in grey 656565, 7.7% of the characters on the 226 pages that hold an exhibit, body text on those pages included, the second text colour in 7 of 14 reports."
+     }
+    },
+    "cell_types": {
+     "link": {
+      "fill": {
+       "value": "mck_link_fill",
+       "source": "MCKGUIDE, published: 'blue for links' (the guide's links cover links on the same sheet and to other sheets); PM decision: a fill in mck_link_fill, for Max to confirm."
+      }
+     },
+     "import": {
+      "fill": {
+       "value": "mck_link_fill",
+       "source": "MCKGUIDE, published: 'blue for links' (the guide's links cover links on the same sheet and to other sheets); PM decision: a fill in mck_link_fill, for Max to confirm."
+      }
+     },
+     "col_header": {
+      "fill": {
+       "value": null,
+       "source": "MCKEXH, measured in one table exhibit only (weak): no header fill drawn. PM decision between no fill and the base grey."
+      }
+     },
+     "row_header": {
+      "fill": {
+       "value": null,
+       "source": "MCKEXH, measured in one table exhibit (weak): row labels drawn with no fill."
+      }
+     },
+     "unit": {
+      "fill": {
+       "value": null,
+       "source": "MCKEXH, measured in one table exhibit (weak): no fill."
+      }
+     }
+    }
+   }
+  },
+  "365career": {
+   "aliases": [
+    "365careers"
+   ],
+   "meaning": "the look of the course workbooks of 365careers, measured (the plugin is not affiliated with 365careers): titles, headings and column headers in navy 002060; a medium navy rule under column headers; no fill on inputs, column headers, row labels and units; notes in black; inputs in blue 0000FF, taken from the course's one explicit input mark (a PM decision). Formulas, links, totals, outputs and checks keep the plugin's base look.",
+   "source": "MAXV11B (the name 365career); C365WB (measured); C365PUB (published: 'dark blue' titles); PM (the input mark)",
+   "note": "Not set, so the base look holds: totals, calculations, links, imports, outputs and checks (the base already has the measured value, or the evidence does not decide: white on navy key rows; yellow check cells). The input font 0000FF is for Max to confirm: most models of the course do not mark inputs. Column-header colour and rule: the six models are split 2 to 2 and do not decide; the lecture families do. What the course's look has and a style cannot hold: titles at size 12; a white fill on every cell with gridlines shown; column A at width 1.25; forecast columns shaded by period; white text on navy for key rows.",
+   "sources": {
+    "MAXV11B": "The owner's instruction of 2026-12-06 (not shipped with the plugin): rework the CFI and McKinsey looks from what can be found on the web and on the owner's PC, and add a style for 365careers ('365career', as the owner writes it). It names the work; it gives no values.",
+    "C365WB": "The course workbooks of one Udemy course by the publisher 365careers, 'Beginner to Pro in Excel: Financial Modeling and Valuation', on the owner's PC, read on 2026-12-06 by a script that sorts cells into roles (not shipped with the plugin): six finished models profiled in full (group a: P&L, FMCG, DCF, Tesla valuation, LBO, capital budgeting) and one workbook of each of 187 lecture families as a cross-check (group b). A count 'in N of M models' or 'N of M families' is the number in which the value is the most common one for that role; 'appears in N of M models' is the number in which it is present.",
+    "C365PUB": "What the publisher states: the course PDF 'Course Notes - Beginner to Pro in Excel', pages 39 to 45 ('Assign a font size 12 and a dark blue color to the text'), and one page of the publisher's website (365financialanalyst.com, 'Formatting an Excel worksheet professionally', read on 2026-12-06: 'picking dark blue'). Neither names a colour for inputs, formulas, links, headers or totals.",
+    "PM": "Decisions by the project manager of the v11 build where the evidence does not decide (the builder's brief of 2026-12-06, section 3; not shipped with the plugin); not the owner's own values; listed for Max to decide."
+   },
+   "set": {
+    "colors": {
+     "c365_navy": {
+      "value": "002060",
+      "source": "C365WB, measured: 002060, the navy of titles, headers, rules or bands, appears in 5 of the 6 models (a count of the models in which it is present, not of those in which it is the most common colour)."
+     }
+    },
+    "cell_types": {
+     "title": {
+      "font_color": {
+       "value": "c365_navy",
+       "source": "C365WB, measured: 002060 on 78.7% of title cells, the most common in 4 of 5 models; group b: 51 of 54 families. C365PUB, published: 'dark blue' (002060 is Excel's standard Dark Blue)."
+      }
+     },
+     "input": {
+      "fill": {
+       "value": null,
+       "source": "C365WB, measured: typed numbers with a white fill or none, the most common in 4 of 5 models; group b: 125 of 133 families."
+      },
+      "font_color": {
+       "value": "input_blue",
+       "source": "PM decision, for Max to confirm. C365WB: most models do not mark inputs (black in 4 of 5; in group b, 0000FF appears in 0 cells, and the only other blue is 2E75B6, 2 cells in 1 family). Only the LBO model does, through its named cell style 'Hard input' (font 0000FF). The plugin needs inputs to be visible, so the style takes the course's one explicit input mark."
+      }
+     },
+     "col_header": {
+      "fill": {
+       "value": null,
+       "source": "C365WB, measured: white in 4 of 6 models; group b: white or none in 129 of 146 families."
+      },
+      "font_color": {
+       "value": "c365_navy",
+       "source": "C365WB, measured: the models do not decide (002060 the most common in 2 of 6, 000000 in 2, automatic black in 1); group b decides: navy in 76 of 146 families, black in 49."
+      },
+      "border": {
+       "value": {
+        "bottom": {
+         "style": "medium",
+         "color": "c365_navy"
+        }
+       },
+       "source": "C365WB, measured: the models are split 2 to 2 (a medium navy rule and a thin black rule) and do not decide; group b decides: a medium navy rule in 63 of 146 families, a thin rule in 30, none in 37."
+      }
+     },
+     "row_header": {
+      "fill": {
+       "value": null,
+       "source": "C365WB, measured: row labels white (no fill shown) in 6 of 6 models; group b: white or none in 128 of 131 families."
+      }
+     },
+     "unit": {
+      "fill": {
+       "value": null,
+       "source": "C365WB, inferred: the unit sits in the header row's label cell and has no fill in the models."
+      }
+     },
+     "heading": {
+      "font_color": {
+       "value": "c365_navy",
+       "source": "C365WB, measured, weak: 002060 the most common in 3 of 5 models; group b: 12 of 23 families."
+      }
+     },
+     "note": {
+      "font_color": {
+       "value": "text",
+       "source": "C365WB, measured in group b only: 000000 the most common in 17 of 17 families (the models hold 2 note cells)."
+      }
+     }
+    }
+   }
+  }
  }
 }

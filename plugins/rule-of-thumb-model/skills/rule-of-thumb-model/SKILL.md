@@ -1,6 +1,6 @@
 ---
 name: rule-of-thumb-model
-description: Use when building, auditing, restyling, checking, tracing, splitting, documenting or comparing a spreadsheet model in Excel or Google Sheets, especially one on raw data landed by SQL through Power Query (Get Data) or Connected Sheets. Agrees the destination columns with the user before any SQL, keeps each raw table alone on its own sheet as landed data, builds every later step as short workbook formulas (at most 2 nested functions) with helper columns, checker cells and one master check, styles every cell from one dictionary (Arial 8 or 9, light grey headers, minimal colour), audits in strict mode, recalculates in Excel and renders the sheets to look at them. Also audits or restyles a workbook the user built by hand, makes a workbook work in both Excel and Google Sheets, and lifts a model into a Python script that ties out to the workbook.
+description: Use when building, auditing, restyling, checking, tracing, splitting, documenting or comparing a spreadsheet model in Excel or Google Sheets, especially one on raw data landed by SQL through Power Query (Get Data) or Connected Sheets. Agrees the destination columns with the user before any SQL, keeps each raw table alone on its own sheet as landed data, builds every later step as short workbook formulas (at most 2 nested functions) with helper columns, checker cells and one master check, styles every cell from one dictionary (Arial 8 or 9, minimal colour; light grey headers in the default look, other looks by --style), audits in strict mode, recalculates in Excel and renders the sheets to look at them. Also audits or restyles a workbook the user built by hand, makes a workbook work in both Excel and Google Sheets, and lifts a model into a Python script that ties out to the workbook.
 ---
 
 # rule-of-thumb-model
@@ -393,8 +393,9 @@ gives no number. This skill measures it:
 6. **P6 Style from the dictionary.** Read `references/style-dictionary.md` when a style question comes up.
    - Build styles every cell by its cell type from `references/style_dictionary.json`: Arial everywhere; size 8 on
      raw, helper and calculation sheets ("a brick wall of data"), 9 on cover, inputs, output, checks and notes
-     sheets; column headers bold on light grey D9D9D9; row headers on the lighter grey F2F2F2; inputs on pale
-     yellow FFF2CC; no other fill.
+     sheets; in the default look (`maximus`): column headers bold on light grey D9D9D9, row headers on the
+     lighter grey F2F2F2, inputs on pale yellow FFF2CC, no other fill. A style (`--style`, section 3a of
+     `references/style-dictionary.md`) changes these colours, fills and borders.
    - A sheet may set `"font_size": 8` or `9`. No other size is accepted. Max: 8 for "a brick wall of data", 9
      where "there are some white spaces". So a calculation sheet with white space (few rows and columns) gets
      `"font_size": 9` in its sheet entry of `model.spec.json`; size 8 is for dense sheets.
@@ -411,6 +412,22 @@ gives no number. This skill measures it:
    - Raw columns show the contract column's `format` when it names one; a `number` column whose landed values hold
      a fraction shows two decimals (`amount2`), so 7.25 is not shown as 7. The audit checks the format build
      recorded for each raw column.
+   - A style, a whole look by one name (v11): `"style"` in the specification, or `--style NAME` on build, theme
+     and audit: `maximus` (the default look; also `suit-and-tie`), `bw` (no fill, black text; also `barebone`,
+     `black-and-white`, `BW`), `candy` (the look of the owner's reference workbook), `cfi`, `mckinsey`, `365career` (also `365careers`). A style is a whole look chosen by one name; a named override (`--use NAME`) changes one thing on top of it, for example `rotm.py theme <workbook> --style bw --use links_green` (theme and audit take `--use`; build has no `--use` and takes named overrides from the model's `style_overrides.json`). `candy` is the look of the owner's reference workbook, read from his photos (four of its five colours are the project manager's estimates from the photos; the white of the section titles is as the photos show), with section titles in white bold text on a navy band across the sheet; `cfi` is measured from CFI's own workbooks and read in CFI's modelling guide, with two values the plugin chose between two measured candidates (the header rule and the title fill); `mckinsey` follows the colour words of McKinsey's own model guide and the text and rule colours of McKinsey's public report exhibits (no McKinsey workbook was measured; the shades of its yellow input fill and blue link fill and its thin grey 808080 header rule are the plugin's); `365career` is measured from the workbooks of one 365careers course, and its blue input mark comes from one model of that course. The plugin is not affiliated with CFI, McKinsey or 365careers. Arial and
+     sizes 8 and 9 stay in every style. Layers: the plugin dictionary, then the style, then `--use`, then the
+     project override file. An unknown name is refused with the nearest name when one is close enough (difflib ratio 0.6 or more; the refusal also lists every style) and nothing is written. The
+     manifest stores the style's canonical name and the cover's legend names it; audit, check and theme read
+     it from the manifest (`references/style-dictionary.md` section 3a, where each style's values and sources
+     are listed).
+   - Merged headings (v11, Max's "With merge"): `"layout": {"merge_headings": true}` in the specification,
+     or `--merge-headings` on build, merges the sheet title and each block heading across its block's columns,
+     centred. Raw and helper sheets are never merged. The default (`--no-merge-headings`, "Without merge")
+     merges nothing, also over a specification that turns it on. The manifest lists every merged range; the
+     audit accepts only those (one row each, from a title or heading build wrote) and reports any other merge
+     as `S-MERGED` (`R-MERGED` on a raw sheet). On a styled build the audit also compares the style's hash
+     (`W-STYLE-HASH`). theme never merges or unmerges cells; it restyles the first cell of a merged range and keeps its alignment. check, audit,
+     lift, diff, document, trace and extend work on a merged build.
    - Never style a cell by hand. A project changes the look in `MODEL/style_overrides.json`
      (`{"rotm_dictionary_override": 1, "use": ["input_blue_font"], "set": {...}}`), then rebuilds.
    - A workbook the plugin did not build: `ROTM theme <workbook>` (values and formulas are compared before and after
@@ -468,7 +485,8 @@ gives no number. This skill measures it:
    3. `ROTM render <workbook>` (the workbook the build report names, `MODEL/model.xlsx` by default) writes one PNG
       per sheet to `MODEL/reports/render/`. Open every PNG with the
       Read tool, one per sheet, not a sample, and look: Arial at the size the contents table on the cover gives
-      for that sheet, column headers light grey, row headers a lighter grey, no colour the dictionary does not
+      for that sheet, the colours of the look the manifest names (in the default look: column headers light
+      grey, row headers a lighter grey), no colour the dictionary does not
       define, no text cut off (a header hidden under a filter button, a note row too short, a number shown as
       `###`), the layout readable. Fix the specification and rebuild until it is right.
       - A render covers rows 1 to 200 and columns A to AN (40 columns) of each sheet.
@@ -655,6 +673,8 @@ Exit codes of every subcommand:
 | what changed between two versions | `ROTM diff old.xlsx new.xlsx`; `diff` reports `saved_values_compared` (both files hold values saved by Excel) and `recalculated` (true only when `reports/status.json` of each file's model folder records a passing `check` or `recalc` of that file's current version); for a workbook set to manual calculation it prints a note that names the file; while that file's version has no passing `check` or `recalc` on record, the note says that its saved values may be out of date and to run `rotm.py recalc` on both files before the diff. |
 | the model's map for a reader | `ROTM document MODEL` |
 | blue input font instead of the yellow fill | `"use": ["input_blue_font"]` in `MODEL/style_overrides.json`, rebuild |
+| another whole look (black and white, the owner's reference look, ...) | `ROTM build MODEL --style bw` (or `candy`, `cfi`, `mckinsey`, `365career`; `maximus` is the default look); a workbook the plugin did not build: `ROTM theme <workbook> --style bw` |
+| merged sheet titles and block headings | `ROTM build MODEL --merge-headings` (or `"layout": {"merge_headings": true}` in the specification) |
 | the master check shows FAIL | `ROTM check MODEL`: it names each failing check with its actual and expected values |
 | more or fewer raw rows after a refresh | "After a refresh" above |
 | no Excel on the machine | build and audit work (a rebuild over a query attached by hand is refused: P2); `check`, `recalc` and `render` exit 3; report "audited but not recalculated" |
@@ -1049,6 +1069,7 @@ The build PC: Windows 11, Python 3.14, openpyxl 3.1.5, Excel 16.0. Version v9 of
 
 ### Not verified
 
+- How Google Sheets shows the v11 styles and merged headings: not checked in Google Sheets.
 - Anything in Google Sheets or Connected Sheets: no Google account was available. Compatibility is checked by rule
   against the documented function lists; how `[Red]` number formats, `_)` padding, Arial and the fills convert is not
   confirmed (`references/google-sheets.md`).

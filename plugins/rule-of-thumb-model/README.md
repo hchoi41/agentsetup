@@ -4,7 +4,15 @@ A Claude Code plugin for spreadsheet models in Excel and Google Sheets that sit 
 Power Query in Excel, Connected Sheets in Google Sheets). It holds one skill of the same name, eleven commands, four
 hooks and a library of model templates.
 
-Version 0.10.2, built 2026-11-30.
+Version 0.11.0, built 2026-12-05.
+
+New in 0.11.0: six styles, each a whole look chosen by one name (`--style maximus|bw|candy|cfi|mckinsey|365career`, or
+`"style"` in the specification; `maximus` is the default look), and the layout option `merge_headings`
+(`--merge-headings`, merged and centred sheet titles and block headings; a heading with no header row below it, such as the cover's Purpose, Build record and Limitations, is not merged; off unless the specification or the
+command line turns it on). A style is a whole look chosen by one name; a named override (`--use NAME`) changes one thing on top of it, for example `rotm.py theme <workbook> --style bw --use links_green` (theme and audit take `--use`; build has no `--use` and takes named overrides from the model's `style_overrides.json`). Arial and sizes 8 and 9 stay in every style. `candy` is the look of the owner's reference workbook, read from his photos (four of its five colours are the project manager's estimates from the photos; the white of the section titles is as the photos show), with section titles in white bold text on a navy band across the sheet; any style that gives the cell type `heading` a fill draws every heading row as a band from column B to the band end of its sheet (the end of the widest column-header run, or further where a heading text that is not merged reaches further; today only `candy` does); `cfi` is measured from CFI's own workbooks and read in CFI's modelling guide, with two values the plugin chose between two measured candidates (the header rule and the title fill); `mckinsey` follows the colour words of McKinsey's own model guide and the text and rule colours of McKinsey's public report exhibits (no McKinsey workbook was measured; the shades of its yellow input fill and blue link fill and its thin grey 808080 header rule are the plugin's); `365career` is measured from the workbooks of one 365careers course, and its blue input mark comes from one model of that course. The plugin is not affiliated with CFI, McKinsey or 365careers.
+A user dictionary or override that gives the cell type `heading` a fill now draws bands too (by design), so audit reports `S-BAND` on a workbook that 0.10.2 built with such an override until it is rebuilt or restyled with theme.
+How Google Sheets shows the styles and merged headings is not verified.
+Details: `skills/rule-of-thumb-model/references/style-dictionary.md`, section 3a.
 
 ## What it does
 
@@ -26,7 +34,7 @@ What the plugin makes an agent do (the procedure in `skills/rule-of-thumb-model/
 | P3 | model with workbook formulas only: helper columns and helper cells, one step per helper |
 | P4 | keep every formula short: at most 2 nested functions (one setting); deeper formulas are refused with the part to move |
 | P5 | checks: raw data against its contract, each calculation block against an independent total, one master check |
-| P6 | every cell styled from one style dictionary (Arial 8 or 9, grey headers, minimal colour) |
+| P6 | every cell styled from one style dictionary (Arial 8 or 9, minimal colour; grey headers and yellow inputs are the default look `maximus`, and a style changes them) |
 | P7 | strict audit, recalculation in Excel with every check read back, renders of every sheet that the agent looks at |
 
 One script, `scripts/rotm.py`, owns the workbook: the agent writes a JSON model specification and `rotm.py build`
@@ -210,6 +218,42 @@ The build PC: Windows 11, Python 3.14, openpyxl 3.1.5, Excel 16.0. Version v9 of
 
 - The runs made on the final v9 files are listed in the first subsection.
 - An item of the verified list holds for v9 only when the tests it names passed in one of those runs.
+
+### Runs on the 0.11.0 files (styles and merged headings)
+
+- The whole pytest suite without Excel (`ROTM_NO_EXCEL=1`, `--basetemp` outside the plugin, `-rs`): exit 0; 3,577
+  passed, 239 skipped (215 Excel test items, 17 that need foreign workbooks not shipped with the plugin, 7 that need
+  `ROTM_SOURCE_TREE`), 0 failed; 2026-12-05, 11 minutes.
+- The Excel tests of `test_theme.py`, `test_audit.py` and `test_v11_excel.py` (`-m excel`, Excel 16.0): exit 0;
+  7 passed, 3 skipped (foreign workbooks not shipped); 2026-12-05. Those of `test_build.py`: 2 passed (an earlier
+  run the same day, before the last theme and audit changes; build did not change after it).
+- The six shipped models built with 0.11.0 and no style are the files 0.10.2 builds apart from the version text (the
+  comparison set the version text to 0.10.2 and blanked the times in the document properties; then every workbook
+  part and manifest was equal; the only difference is the plugin path recorded by the comparison); 2026-12-05.
+- Ten builds of `sales_vs_target` (five styles, merged headings on and off): build, audit, `check --strict` with
+  Excel 16.0 and audit again, each strict, all exit 0; 2026-12-05.
+- v11b (2026-12-06; `cfi` and `mckinsey` reworked, `365career` added, theme restyles cells build left empty):
+  - The whole suite without Excel (`ROTM_NO_EXCEL=1`, `-rs`): exit 0; 3,626 passed, 240 skipped (216 Excel test items,
+    17 that need foreign workbooks not shipped with the plugin, 7 that need `ROTM_SOURCE_TREE`), 0 failed; 14 minutes.
+  - `test_v11_styles.py` without Excel: 104 passed, 0 skipped, 4 minutes 39 seconds.
+  - The Excel tests of `test_theme.py`, `test_audit.py`, `test_v11_excel.py` and `test_build.py` (`-m excel`,
+    Excel 16.0): 10 passed, 3 skipped (foreign workbooks not shipped), 3 minutes 19 seconds.
+  - Twelve builds of `sales_vs_target` (six styles, merged headings on and off): build, audit, `check --strict`
+    with Excel 16.0 and audit again, each strict, all 48 steps exit 0.
+  - Restyle with theme, all 30 ordered pairs of the six styles, merged headings on and off: theme and `audit --strict`
+    exit 0 and no cell differs from a fresh build in font, fill, border or number format (60 pairs).
+  - The six shipped models built with no style equal the 0.10.2 builds apart from the version text (the comparison
+    set it to 0.10.2): 110 workbook parts over the six models and 6 manifests. With `--style maximus` the cell
+    formats are the same as the default build's; the cover and the manifest name the style.
+- v11b fix pass (2026-12-06; theme gives the named styles and the cover texts the style, records the style when no
+  cell changes, and refuses with nothing written when the result still differs):
+  - The whole suite without Excel (`ROTM_NO_EXCEL=1`, `-rs`): exit 0; 3,635 passed, 241 skipped (217 Excel test items,
+    17 that need foreign workbooks not shipped with the plugin, 7 that need `ROTM_SOURCE_TREE`), 0 failed; 14 minutes.
+  - The Excel tests of `test_theme.py`, `test_audit.py`, `test_v11_excel.py`, `test_build.py` and `test_excel.py`
+    (`-m excel`, Excel 16.0): 25 passed, 4 skipped (foreign workbooks not shipped), 2 failed: two `render` tests,
+    "Range.CopyPicture failed three times (the clipboard may be in use)"; render was not changed in this pass.
+  - The twelve builds rebuilt: all 48 steps exit 0, no `W-STYLE-HASH`; pictures rebuilt.
+  - The six shipped models: default and `--style maximus` as above; look hash of both `f25cfe3c...`, as in 0.10.2.
 
 ### Runs on the final v9 files
 
@@ -435,6 +479,8 @@ The build PC: Windows 11, Python 3.14, openpyxl 3.1.5, Excel 16.0. Version v9 of
 
 ### Not verified
 
+- 0.11.0: `rotm.py render` of a styled build (it needs the clipboard, which failed on the build PC for 0.10.2
+  as well).
 - Google Sheets and Connected Sheets (no Google account was available): compatibility is checked by rule only. The
   Google Sheets procedures (the first extract before the build, the repair of the helper rows after a refresh to
   more, fewer or zero rows, the export route for a refresh made in Google Sheets, with `land --control` for a changed source total) were not
@@ -467,7 +513,7 @@ the other one is a named override.
 
 | # | Choice | Default | Alternatives (named overrides or settings) | Sources |
 | --- | --- | --- | --- | --- |
-| 1 | input cells | black text on pale yellow FFF2CC | `input_blue_font` (blue 0000FF, no fill); `input_blue_on_fill` (blue on FFF2CC) | fill: Max's own files, ICAEW Code; blue font: books, CFI (design 10.3); the research synthesis v2 recommends blue font (D16) |
+| 1 | input cells | black text on pale yellow FFF2CC | `input_blue_font` (blue 0000FF, no fill); `input_blue_on_fill` (blue font; keeps the style's input fill, FFF2CC in the default look) | fill: Max's own files, ICAEW Code; blue font: books, CFI (design 10.3); the research synthesis v2 recommends blue font (D16) |
 | 2 | formula length | 100 characters, a warning | `length_limit` | the plugin's own number; FAST 3.03-01 gives none |
 | 3 | spare helper rows | 0: growth needs `extend` (the master check shows FAIL until then); a helper capacity above the landed rows (`--capacity`, the contract's `refresh.capacity_rows`, `helper_spare_rows` above 0) is refused by build, because helper rows below the last raw row read empty cells as 0 and feed the calculations; after a refresh to fewer rows the check `<t>_beyond` fails (`H-BEYOND`) until `extend` clears those rows | none | the plugin's own choice; v2 after the review (A-aera-6) |
 | 4 | typed numbers allowed in formulas | 0 and 1 | `allowed_literals` | stricter than FAST 3.04-01; PwC allows 1, 0, -1, 12, 4 |
@@ -484,5 +530,6 @@ the other one is a named override.
 | 15 | how raw number columns show | the contract column's `format`, which `contract propose` writes for each integer and number column from the sample (whole numbers: the type's default; decimals: `amount2`; values mostly below 1: `factor` or `general`); the user agrees it with the contract. Without a `format`: two decimals (`amount2`) for a `number` column whose landed values hold a fraction, General when a value has more than two decimals, `amount` (no decimals) for whole numbers | `format` per contract column; `contract_type_formats` in `style_overrides.json` | BOOKS B-44 (two decimals as a general rule); the fraction rule and the sample rule are the plugin's own, after live test 1 and the review (J-4) |
 | 16 | how keys are compared | exactly: text equal only when every character is equal, upper and lower case included; `*`, `?` and `~` as plain characters; text never read as a number; the same in land, check, contract propose, the workbook's key check (EXACT) and lift | none | the review's rule (A-aera-9): one definition of key equality. SUMIFS, COUNTIFS and MATCH in a model's own blocks still do not tell `T1` from `t1` |
 | 17 | font size of a sheet | by the sheet's role: 8 on raw, helper and calculation sheets, 9 on the others; a sheet entry may set `"font_size": 9` (a calculation sheet with white space) or `8`; build prints the information note `I-SPARSE-SHEET` for a calculation sheet that takes size 8 from its role and holds fewer than 100 populated cells | a size chosen automatically from the sheet's measured density (not built) | Max (spec 1.2): 8 for "a brick wall of data", 9 where "there are some white spaces"; the 100-cell threshold is the plugin's own number (`rules.sparse_sheet_cells` in the style dictionary); the synthesis lists the size by density as a choice for Max (D18) |
+| 18 | the values of the styles where the evidence does not decide (v11b; source key `PM` in each style) | `cfi`: a medium blue rule under column headers, title fill D9E5F7; `mckinsey`: links on a light-blue fill DDEBF7 (the guide says "blue for links", no shade, not whether fill or font); `365career`: inputs in blue 0000FF (most of the course's models do not mark inputs) | `cfi`: the base thin grey rule, title fill BDD1F1; `mckinsey`: no link fill, or a blue font; `365career`: black inputs; through `style_overrides.json` or by editing the style | `references/style-dictionary.md` section 10, each value's `source` |
 
 Open facts: the FAST sub-number of the own-sheet-prefix rule (cited as FAST 3.04-02 to 3.04-07) is not confirmed.

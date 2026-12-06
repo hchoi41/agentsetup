@@ -537,6 +537,15 @@ def _style_section(spec: Any, man: dict | None) -> list[str]:
     if d is not None:
         name = getattr(d, "data", {}).get("name") if hasattr(d, "data") else None
         out.append(f"- Style dictionary: {name or 'the plugin dictionary'} (references/style_dictionary.json)")
+    style = (man or {}).get("style") if isinstance((man or {}).get("style"), str) else None
+    if style:
+        out.append(f"- Style: {style} (v11: a whole look of the dictionary, recorded in the manifest)")
+    layout = (man or {}).get("layout") if isinstance((man or {}).get("layout"), dict) else None
+    if layout is not None:
+        merged = sum(len(v) for v in (layout.get("merged") or {}).values())
+        out.append(f"- Merged headings: {'on' if layout.get('merge_headings') else 'off'}"
+                   + (f" ({merged} merged range{'s' if merged != 1 else ''}, listed in the manifest)"
+                      if layout.get("merge_headings") else ""))
     out.append("- Named overrides applied: " + (", ".join(applied) if applied else "none"))
     if spec is not None and spec.data.get("dictionary"):
         out.append(f"- Project override file: `{spec.data['dictionary']}`")

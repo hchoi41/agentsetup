@@ -318,7 +318,9 @@ def test_section_5_states_exactly_what_the_audit_compares() -> None:
     style_rules = {r.id for r in audit.RULES.values() if r.id.startswith("S-") and r.needs in ("styles", "manifest")}
     # v7 (r6 verdict A-aera-11): S-CF reports that a built workbook holds conditional-format rules; it compares no
     # attribute of a cell, and section 5 says so
-    assert style_rules == {"S-FONT", "S-SIZE", "S-FILL", "S-FONTCOLOR", "S-BOLD", "S-NUMFMT", "S-CF"}
+    # v11c slice 2: S-BAND compares the fill of the band cells (section 5 names it)
+    assert style_rules == {"S-FONT", "S-SIZE", "S-FILL", "S-FONTCOLOR", "S-BOLD", "S-NUMFMT", "S-CF", "S-BAND"}
+    assert "S-BAND" in sec
     assert "S-CF" in sec and "does not read conditional-format rules" in sec
 
 

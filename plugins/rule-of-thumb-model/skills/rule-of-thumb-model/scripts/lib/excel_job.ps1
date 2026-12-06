@@ -384,6 +384,32 @@ function Do-Style($op, $step) {
     $step.address_groups = $n
 }
 
+function Do-NamedStyle($op, $step) {
+    # v11b fix pass (F1): a named style's definition. A Style's borders are indexed xlLeft/xlTop/xlBottom/xlRight
+    # (-4131, -4160, -4107, -4152), not by the edge indexes of a range (7 to 10), which a Style does not take.
+    $s = $null
+    try { $s = $script:wb.Styles.Item([string]$op['name']) } catch { throw ("the workbook has no named style '" + $op['name'] + "'") }
+    $look = @{}
+    foreach ($k in $op.Keys) { if ($k -ne 'border') { $look[$k] = $op[$k] } }
+    Apply-Look $s $look
+    $border = Get-Opt $op 'border' $null
+    if ($null -ne $border) {
+        $styleIndex = @{ 7 = -4131; 8 = -4160; 9 = -4107; 10 = -4152 }
+        foreach ($side in $border.Keys) {
+            $bspec = $border[$side]
+            $edge = [int]((List-Of $bspec 'indices')[0])
+            $b = $s.Borders.Item([int]$styleIndex[$edge])
+            if ([int]$bspec['line'] -eq -4142) { $b.LineStyle = -4142 }
+            else {
+                $b.LineStyle = [int]$bspec['line']
+                $b.Weight = [int]$bspec['weight']
+                if ($null -ne $bspec['color']) { $b.Color = (To-BGR ([string]$bspec['color'])) }
+            }
+        }
+    }
+    $step.named_style = [string]$op['name']
+}
+
 function Set-QueryTableKeep($qt) {
     # v2 (A-aera-8): Excel keeps the cell formats on refresh and does not change the column widths.
     try { $qt.PreserveFormatting = $true } catch { }
@@ -736,6 +762,7 @@ function Invoke-Op($op, $step) {
         'style' { $null = Do-Style $op $step }
         'formula' { $null = Do-Formula $op $step }
         'value' { $null = Do-Value $op $step }
+        'named_style' { $null = Do-NamedStyle $op $step }
         'fill_down' { $null = Do-FillDown $op $step }
         'add_sheet' { $null = Do-AddSheet $op $step }
         'clear' { $null = Do-Clear $op $step }

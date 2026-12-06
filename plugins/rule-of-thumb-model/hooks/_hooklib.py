@@ -468,7 +468,7 @@ class RotmArgs:
 
 _OUT = ("-o", "--out")
 _AUDIT_ARGS = RotmArgs(("workbook",), ("--json", "--limit", "--max-length", "--dictionary", "--use", "--spec",
-                                       "--rules", "--raw-sheets", "--product"), ("--strict", "--quiet", "--no-record"))
+                                       "--rules", "--raw-sheets", "--product", "--style"), ("--strict", "--quiet", "--no-record"))
 ROTM_ARGS: dict[str, RotmArgs] = {
     "init": RotmArgs(("dir",), ("--name", "--product", "--template"), ("--force", "--list-templates")),
     "status": RotmArgs(("dir",), ("--json",)),
@@ -482,9 +482,11 @@ ROTM_ARGS: dict[str, RotmArgs] = {
     "contract remove": RotmArgs(("dir",), ("--table", "--json")),
     "land": RotmArgs(("dir",), ("--table", "--csv", "--control", "--encoding", "--delimiter", "--pq-source", "--json"),
                      ("--power-query", "--force", "--rewrite-queries", "--keep-queries", "--strict")),
-    "build": RotmArgs(("spec",), _OUT + ("--capacity", "--json"),
-                      ("--force", "--strict", "--no-power-query", "--drop-hand-queries", "--quiet")),
-    "theme": RotmArgs(("workbook",), _OUT + ("--dictionary", "--use", "--raw-sheets", "--calc-tolerance", "--json"),
+    "build": RotmArgs(("spec",), _OUT + ("--capacity", "--json", "--style"),
+                      ("--force", "--strict", "--no-power-query", "--drop-hand-queries", "--quiet",
+                       "--merge-headings", "--no-merge-headings")),
+    "theme": RotmArgs(("workbook",), _OUT + ("--dictionary", "--use", "--raw-sheets", "--calc-tolerance", "--json",
+                                               "--style"),
                       ("--in-place", "--number-formats", "--borders", "--views", "--align", "--no-verify", "--dry-run",
                        "--strict", "--quiet")),
     "audit": _AUDIT_ARGS,
