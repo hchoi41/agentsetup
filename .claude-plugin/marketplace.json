@@ -8,7 +8,7 @@
     {
       "name": "rule-of-thumb-model",
       "source": "./plugins/rule-of-thumb-model",
-      "description": "Spreadsheet models the rule-of-thumb way: agree the column contract, land raw data by SQL (Connected Sheets or Power Query), then model with short formulas (at most 2 nested functions), helper and checker cells and one style dictionary (Arial 8 or 9, grey headers, minimal colour). Commands: contract, build, theme, audit, check, compat, trace, split, lift, diff, document; four hooks."
+      "description": "Spreadsheet models the rule-of-thumb way: agree the column contract, land raw data by SQL (Connected Sheets or Power Query), then model with short formulas (at most 2 nested functions), helper and checker cells and one style dictionary (Arial 8 or 9, grey headers, minimal colour by default; six looks chosen by name with --style; merged section headings optional). Commands: contract, build, theme, audit, check, compat, trace, split, lift, diff, document; four hooks."
     },
     {
       "name": "visual-animal",
