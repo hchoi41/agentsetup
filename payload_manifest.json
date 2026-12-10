@@ -259,6 +259,21 @@
       "mode": "tree"
     },
     {
+      "src": "AGENTS_SETUP/crystal-clear/skills/ad-free",
+      "dest": "skills/ad-free",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/crystal-clear/skills/datahead",
+      "dest": "skills/datahead",
+      "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/crystal-clear/skills/crystal-clear",
+      "dest": "skills/crystal-clear",
+      "mode": "tree"
+    },
+    {
       "src": "HUB/scripts/sync_agent_adapters.ps1",
       "dest": "scripts/sync_agent_adapters.ps1",
       "mode": "file"
