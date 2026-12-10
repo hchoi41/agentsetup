@@ -34,6 +34,11 @@
       "name": "crystal-clear",
       "source": "./plugins/crystal-clear",
       "description": "Skills for giving an output one clear purpose, leading with the conclusion, supporting claims with numbers, explaining data correctly, removing the modifiers a report does not need, and cleaning up lists and nested outlines. The crystal-clear skill runs them all on one target."
+    },
+    {
+      "name": "tasknames",
+      "source": "./plugins/tasknames",
+      "description": "Named tasks: write a task once as a file, then call it by name (::name) in any prompt; Claude receives the file's exact instructions with a receipt and a hash, and a call the mod cannot honour stops the prompt with a reason."
     }
   ]
 }

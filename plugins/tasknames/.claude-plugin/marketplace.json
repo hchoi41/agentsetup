@@ -1,0 +1,14 @@
+{
+  "name": "tasknames-local",
+  "owner": {
+    "name": "HONGIK CHOI"
+  },
+  "plugins": [
+    {
+      "name": "tasknames",
+      "source": "./",
+      "description": "Named tasks for Claude Code"
+    }
+  ],
+  "description": "Folder marketplace for installing tasknames from a local copy"
+}

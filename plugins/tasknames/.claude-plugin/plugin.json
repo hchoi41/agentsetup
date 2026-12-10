@@ -1,0 +1,36 @@
+{
+  "name": "tasknames",
+  "version": "0.1.0",
+  "description": "Named tasks: type ::name in a prompt and Claude receives the task file's exact instructions as hidden context, with a receipt and a hash. An unknown name written as a call, a near-miss of a known name, or an unsupported call stops the prompt with a reason; other unknown names pass through with a note.",
+  "author": { "name": "HONGIK CHOI" },
+  "license": "MIT",
+  "keywords": ["tasks", "prompt", "mod"],
+  "engines": { "claude-code": ">=2.1.341" },
+  "userConfig": {
+    "libraryPath": {
+      "type": "string",
+      "title": "Task library folder",
+      "description": "Folder of <name>.task.md files. ~ and %USERPROFILE% are expanded.",
+      "default": "~/tasklib"
+    },
+    "extraOrigins": {
+      "type": "string",
+      "title": "Extra prompt origins",
+      "description": "Prompt origins expanded besides composer and bridge (for example sdk).",
+      "multiple": true,
+      "default": []
+    },
+    "libraryRemote": {
+      "type": "string",
+      "title": "Library remote",
+      "description": "Push URL of the private task library repository (used by later versions).",
+      "default": ""
+    },
+    "syncEnabled": {
+      "type": "boolean",
+      "title": "Library sync",
+      "description": "Reserved for /task-sync in a later version.",
+      "default": false
+    }
+  }
+}

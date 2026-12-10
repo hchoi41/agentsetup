@@ -524,6 +524,11 @@
       "mode": "tree"
     },
     {
+      "src": "AGENTS_SETUP/tasknames",
+      "dest": "plugins/tasknames",
+      "mode": "tree"
+    },
+    {
       "src": "AGENTS_SETUP/visual-animal",
       "dest": "plugins/visual-animal",
       "mode": "tree"

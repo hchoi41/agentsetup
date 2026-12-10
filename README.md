@@ -199,6 +199,7 @@ at the Python runner is open.
 | `plugins/agent-setup/` | Includes `agentsetup-sync` and `setup-agents`. Install with `/plugin install agent-setup@agentsetup`. |
 | `plugins/crystal-clear/` | Includes `crystal-clear` (runs the others on one target, in order), `keep-it-simple-stupid`, `kiss`, `minto-pass`, `tidy-lists`, `write-analytical-style`, `declutter-nested-list-flowy`, `ad-free`, and `datahead`. Install with `/plugin install crystal-clear@agentsetup`. |
 | `plugins/rule-of-thumb-model/` | Spreadsheet models the rule-of-thumb way (its README is the manual). Install with `/plugin install rule-of-thumb-model@agentsetup`. |
+| `plugins/tasknames/` | Named tasks: write a task once as a `<name>.task.md` file and call it as `::name` in any prompt; Claude receives the exact instructions with a hash (its README is the manual). Install with `/plugin install tasknames@agentsetup`. |
 
 Before running a `/plugin install` command, add the marketplace once with `/plugin marketplace add hchoi41/agentsetup`.
 

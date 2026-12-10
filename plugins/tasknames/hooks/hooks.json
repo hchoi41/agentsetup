@@ -1,0 +1,4 @@
+{
+  "description": "tasknames: ::name task expansion and the /task command",
+  "modules": ["./register.ts"]
+}
