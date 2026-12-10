@@ -557,6 +557,7 @@ class _Compiler:
         if self.spec.merge_headings:
             self._merge_headings()
         self._bands()                             # v11c (slice 2): after the merges, which a band starts after
+        self._total_fill()                        # v12: the layout option total_fill, over the cells' own fill
         self._text_width_notes()                  # v11c T4-4: after the band, whose blank cells a heading runs over
         wb.active = 0
         wb.calculation.fullCalcOnLoad = True      # Excel computes every formula when the file is opened
@@ -2703,6 +2704,33 @@ class _Compiler:
                 self.styler.apply(cell, "heading", self.sizes[name], None)
                 types[(r, c)] = "heading"
 
+    def _total_fill(self) -> None:
+        """v12 layout option total_fill (the owner, 2026-12-10): with "row", "col" or "both", fill the cells of totals of
+        every block (styles.total_fill_cells: the total cells of a total row, the cells of a total column, or both)
+        in the total-fill colour (dictionary.total_fill_hex: the preset named, else the built-in colour of the look
+        in force). The fill replaces the cell type's own fill on those cells only; every other attribute stays the
+        cell type's. "off" or no option: nothing (the build of 0.11.0). Records sheet -> cells in
+        self.total_filled (counted in the report)."""
+        from . import styles
+        self.total_filled: dict[str, list[tuple[int, int]]] = {}
+        mode = self.spec.total_fill
+        if mode not in ("row", "col", "both"):
+            return
+        hexv = self.d.total_fill_hex(self.spec.total_fill_color)
+        fill = styles._fill_obj(hexv)
+        for s in self.spec.sheets:
+            if s.type not in ("calc", "output"):
+                continue
+            name = s.name
+            blocks = [styles.TotalBlock(b["first_row"], b["last_row"], b["first_col"], b["last_col"], b["total_row"],
+                                        b["total_col"])
+                      for b in self.L["blocks"].values() if b.get("sheet") == name]
+            cells = styles.total_fill_cells(blocks, self.types.get(name, {}), mode)
+            for r, c in cells:
+                self.ws[name].cell(row=r, column=c).fill = fill
+            if cells:
+                self.total_filled[name] = cells
+
     def _cell_type_ranges(self, sheet: str) -> list[list[str]]:
         cells = self.types.get(sheet, {})
         out: list[list[str]] = []
@@ -2866,9 +2894,16 @@ class _Compiler:
         # v11: written only when named or given, so a build without them writes the manifest of 0.10.2
         if self.d.style_name:
             out["style"] = self.d.style_name
+        layout: dict[str, Any] = {}
         if spec.merge_headings is not None:
-            out["layout"] = {"merge_headings": bool(spec.merge_headings),
-                             "merged": {k: list(v) for k, v in getattr(self, "merged", {}).items()}}
+            layout.update({"merge_headings": bool(spec.merge_headings),
+                           "merged": {k: list(v) for k, v in getattr(self, "merged", {}).items()}})
+        # v12: written only when the option or a preset is given, so a build without them writes the manifest of
+        # 0.11.0
+        if spec.total_fill is not None or spec.total_fill_color is not None:
+            layout.update({"total_fill": spec.total_fill or "off", "total_fill_color": spec.total_fill_color})
+        if layout:
+            out["layout"] = layout
         return out
 
 
@@ -3550,7 +3585,8 @@ def _sync_marker_workbook(root: Path, target: Path, *, update: bool, report: Any
 
 def build(spec_path: str | Path, *, out: str | Path | None = None, force: bool = False, strict: bool = False,
           capacity: dict[str, int] | None = None, power_query: bool = True, drop_hand_queries: bool = False,
-          style: str | None = None, merge_headings: bool | None = None) -> Any:
+          style: str | None = None, merge_headings: bool | None = None, total_fill: str | None = None,
+          total_fill_color: str | None = None) -> Any:
     """Load the spec, compile, save the workbook (refuses to overwrite a workbook it did not build without --force),
     write the manifest, re-attach Power Query raw sheets through Excel, record the step. Returns a common.Report.
 
@@ -3563,6 +3599,9 @@ def build(spec_path: str | Path, *, out: str | Path | None = None, force: bool =
     refused with the nearest name before anything is written. `merge_headings` (--merge-headings, or False for
     --no-merge-headings) wins over the spec's layout.merge_headings; true merges the sheet titles and block headings
     (_Compiler._merge_headings) and the manifest lists every merged range.
+    v12: `total_fill` (--total-fill MODE, or "off" for --no-total-fill) wins over the spec's layout.total_fill and
+    `total_fill_color` (--total-fill-color PRESET) over its layout.total_fill_color; the manifest's layout records
+    both when either is given (_Compiler._total_fill).
     Without Excel, with a text that cannot be read or an attach that fails, build refuses (exit 2) and writes
     nothing. `drop_hand_queries` (--drop-hand-queries) rebuilds those sheets as static tables instead. v8 (r7
     verdict C-sol-4): the workbook queries a hand query reads by name are carried over too, as connection-only
@@ -3576,7 +3615,8 @@ def build(spec_path: str | Path, *, out: str | Path | None = None, force: bool =
     from . import manifest as mf
     from . import modelfolder
     from . import spec as specmod
-    spec = specmod.load_spec(spec_path, require_agreed=True, style=style, merge_headings=merge_headings)
+    spec = specmod.load_spec(spec_path, require_agreed=True, style=style, merge_headings=merge_headings,
+                             total_fill=total_fill, total_fill_color=total_fill_color)
     if out is not None:
         target = common.native_path(out)
         target = Path(os.path.abspath(target))
@@ -3627,6 +3667,21 @@ def build(spec_path: str | Path, *, out: str | Path | None = None, force: bool =
                     + (f": {n} merged range{'s' if n != 1 else ''} on {len(merged)} sheet"
                        f"{'s' if len(merged) != 1 else ''}, listed in the manifest" if spec.merge_headings else
                        ": no heading merged"))
+    if spec.total_fill is not None or spec.total_fill_color is not None:
+        filled = getattr(comp, "total_filled", {}) or {}
+        n = sum(len(v) for v in filled.values())
+        mode = spec.total_fill or "off"
+        if mode == "off":
+            report.note("total_fill off: no total filled"
+                        + (f" (total_fill_color {spec.total_fill_color} is recorded and has no effect while the "
+                           "option is off)" if spec.total_fill_color else ""))
+        else:
+            hexv = spec.dictionary.total_fill_hex(spec.total_fill_color)
+            whose = (f"preset {spec.total_fill_color}" if spec.total_fill_color else
+                     f"the built-in colour of style {spec.dictionary.style_name}" if spec.dictionary.style_name else
+                     "the built-in colour of the plugin dictionary")
+            report.note(f"total_fill {mode}: {n} total cell{'s' if n != 1 else ''} on {len(filled)} sheet"
+                        f"{'s' if len(filled) != 1 else ''} filled {hexv} ({whose}); recorded in the manifest")
     carry = {} if drop_hand_queries else hand
     if carry and not power_query:
         raise _hand_refusal(carry, {t: "--no-power-query was given" for t in carry}, no_power_query=True)
@@ -3835,8 +3890,33 @@ def add_build_arguments(p: argparse.ArgumentParser) -> None:
                        help="merge nothing, also when the specification sets layout.merge_headings true; recorded "
                             "in the manifest as merge_headings false. Without either option the specification "
                             "decides, and without that nothing is merged")
+    add_total_fill_arguments(p)
     p.add_argument("--json", metavar="FILE", help="write the report as JSON ('-' = stdout)")
     p.add_argument("--quiet", action="store_true", help="print only the summary line")
+
+
+def add_total_fill_arguments(p: argparse.ArgumentParser, *, what: str = "build") -> None:
+    """v12: --total-fill MODE / --no-total-fill and --total-fill-color PRESET (build and theme), the pattern of
+    --merge-headings / --no-merge-headings."""
+    from . import schemas
+    keep = ("the specification decides, and without that totals get no fill" if what == "build" else
+            "the workbook keeps the total fill its manifest records (none when it records none)")
+    tf = p.add_mutually_exclusive_group()
+    tf.add_argument("--total-fill", dest="total_fill", choices=schemas.TOTAL_FILL_MODES, default=None,
+                    help="fill the cells of totals (layout option): row (the total row at the bottom of each block), "
+                         "col (the total column at the right), both, or off; recorded in the manifest. Without it "
+                         "or --no-total-fill " + keep)
+    # v12 fix r1 (F12a): theme reads the manifest, not the specification
+    also = ("also when the specification sets layout.total_fill" if what == "build" else
+            "also when the manifest records one")
+    tf.add_argument("--no-total-fill", dest="total_fill", action="store_const", const="off",
+                    help=f"fill no total, {also}; recorded in the manifest as total_fill off (the same as "
+                         "--total-fill off)")
+    dflt = ("the built-in colour of the style in force" if what == "build" else
+            "the preset the manifest records, else the built-in colour of the look theme applies")
+    p.add_argument("--total-fill-color", dest="total_fill_color", metavar="PRESET", default=None,
+                   help="the total-fill colour by preset: grey, blue, green, sand or rose (the dictionary's "
+                        "total_fill_presets); default: " + dflt)
 
 
 def run_build(args: argparse.Namespace) -> int:
@@ -3845,7 +3925,9 @@ def run_build(args: argparse.Namespace) -> int:
         report = build(args.spec, out=args.out, force=args.force, strict=args.strict, capacity=capacity,
                        power_query=not args.no_power_query,
                        drop_hand_queries=bool(getattr(args, "drop_hand_queries", False)),
-                       style=getattr(args, "style", None), merge_headings=getattr(args, "merge_headings", None))
+                       style=getattr(args, "style", None), merge_headings=getattr(args, "merge_headings", None),
+                       total_fill=getattr(args, "total_fill", None),
+                       total_fill_color=getattr(args, "total_fill_color", None))
     except common.Refusal as exc:
         if args.json:
             rep = common.Report("build", str(args.spec), strict=bool(args.strict))

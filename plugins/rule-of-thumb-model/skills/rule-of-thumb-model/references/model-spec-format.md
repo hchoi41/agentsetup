@@ -29,7 +29,7 @@ shows it.
   "settings": {"depth_limit": 2, "length_limit": 100},
   "dictionary": null,
   "style": "bw",
-  "layout": {"merge_headings": false},
+  "layout": {"merge_headings": false, "total_fill": "off"},
   "limitations": ["Targets are monthly; no weekly view."],
   "sheets": [ ... ]
 }
@@ -47,7 +47,7 @@ shows it.
 | `settings` | no | section "Settings" |
 | `dictionary` | no | path of a dictionary override file, relative to the model folder; `null` uses `<model>/style_overrides.json` when it exists (`references/style-dictionary.md`) |
 | `style` | no | v11: a whole look of the style dictionary by one name: `maximus` (the default look; also `suit-and-tie`), `bw` (also `barebone`, `black-and-white`, `BW`), `candy`, `cfi`, `mckinsey`, `365career` (also `365careers`; a style name may start with a digit); case is ignored. `null` or no key: the plugin dictionary's own look. `--style NAME` on build wins over it. An unknown name is refused with the nearest name when one is close enough (difflib ratio 0.6 or more; the refusal also lists every style) (`references/style-dictionary.md`, section 3a) |
-| `layout` | no | v11: `{"merge_headings": true}` merges the sheet title and each block heading across its block's columns and centres them (section "Layout of block sheets"); `false` or no key merges nothing. `--merge-headings` / `--no-merge-headings` on build win over it (`--no-merge-headings` merges nothing also when this key is true, and is recorded in the manifest); a value that is not an object, such as `"layout": true`, is refused with a message that names `merge_headings` |
+| `layout` | no | v11: `{"merge_headings": true}` merges the sheet title and each block heading across its block's columns and centres them (section "Layout of block sheets"); `false` or no key merges nothing. `--merge-headings` / `--no-merge-headings` on build win over it (`--no-merge-headings` merges nothing also when this key is true, and is recorded in the manifest); a value that is not an object, such as `"layout": true`, is refused with a message that names `merge_headings`. v12: `"total_fill"`: `"off"` (the default when the key is absent), `"row"`, `"col"` or `"both"` fills the cells of totals (section "Layout of block sheets"); `"total_fill_color"`: a preset (`grey`, `blue`, `green`, `sand`, `rose`) or null for the built-in colour of the style. `--total-fill MODE` / `--no-total-fill` and `--total-fill-color PRESET` on build win over them; an unknown mode or preset is refused before anything is built |
 | `limitations` | no | list of text lines shown on the cover under "Limitations" (FAST 2.06-02) |
 | `description`, `note` | no | free text, not written to the workbook |
 
@@ -130,6 +130,20 @@ merged; raw and helper sheets are never merged. The manifest records the option 
 (`"layout": {"merge_headings": true, "merged": {"calc": ["B1:J1", "B4:J4", ...]}}`); the audit accepts exactly those
 ranges and reports any other merged range as `S-MERGED`. Without the option the manifest has no `layout` key, as
 before 0.11.0; with `--no-merge-headings` it records `{"merge_headings": false, "merged": {}}`.
+
+Total fill (v12, `"layout": {"total_fill": "row" | "col" | "both"}`): build fills the cells of totals in a mild
+colour. row: the total row at the bottom of each block; col: the total column at the right. Only the total row and
+total column of grid and measures blocks are filled; an item of an items block is never filled, whatever its name; a
+mode that matches no cell fills nothing and says so in a note. `row`: the cells of type `total` on the block's total row (the grand total included). `col`:
+the cells of the block's total column (the row totals at the right) and the grand total. `both`: both. The "Total"
+label, the unit, the "Total" column header and an empty cell of a measure without a total keep their own look. The
+colour is the preset `total_fill_color` names, else the built-in colour of the style (`colors.total_fill`;
+`references/style-dictionary.md` section 3b). The manifest records `"total_fill"` and `"total_fill_color"` in
+`layout` when either is given (`--no-total-fill` records `"total_fill": "off"`); without them the manifest is as in
+0.11.0. theme keeps the recorded fill unless it is given `--total-fill`, `--no-total-fill` or `--total-fill-color`,
+and audit's S-FILL expects the total-fill colour on exactly the filled cells. `layout.total_fill_color` must be in
+lower case (`"rose"`, not `"Rose"`); the command line's `--total-fill-color` is read without regard to case. A total
+fill set with theme lasts until the next rebuild; to keep it, put it in the specification's `layout`.
 
 ## Ids
 

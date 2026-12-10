@@ -53,6 +53,8 @@ RULES: dict[str, tuple[str, str]] = {
     "T-TABLESTYLE": ("info", "an Excel table style draws banded colours the dictionary does not define"),
     "T-RICHTEXT": ("info", "rich text inside cells: theme sets one font for the whole cell"),
     "T-FRAGILE": ("error", "the workbook holds parts openpyxl would drop and Excel is not available"),
+    "T-TOTAL-FILL": ("info", "the total fill (layout option) theme applies: mode, colour and cells"),
+    "T-TOTAL-FILL-NONE": ("warning", "a total fill was asked for a workbook without a manifest, so no total is filled"),
 }
 _FLAG_FORMULA_RE = re.compile(r"^=\s*(--|N\(|IF\(|AND\(|OR\(|NOT\()", re.I)
 _OPENPYXL_SUFFIXES = (".xlsx",)
@@ -249,7 +251,11 @@ def raw_format_keys(manifest: dict[str, Any] | None, d: Any) -> dict[tuple[str, 
 
 def _targets(info: Any, d: Any, plan: dict[str, Any], types: dict[tuple[str, str], str],
              attributes: tuple[str, ...], report: Any,
-             band: dict[str, list[tuple[int, int]]] | None = None) -> list[_Target]:
+             band: dict[str, list[tuple[int, int]]] | None = None,
+             total_fill: dict[str, dict[tuple[int, int], str]] | None = None) -> list[_Target]:
+    """Every typed cell with the look it gets. v12: on the cells the total fill colours (`total_fill`, sheet ->
+    {(row, col): hex}, styles.manifest_total_fill) the expected fill is the total-fill colour; on every other cell
+    the cell type's own, so a total fill theme turns off is removed."""
     from . import styles
     out: list[_Target] = []
     skipped: dict[str, list[str]] = {}
@@ -282,10 +288,13 @@ def _targets(info: Any, d: Any, plan: dict[str, Any], types: dict[tuple[str, str
                 skipped.setdefault(s.name, []).append(cell.coord)
             key = raw_keys.get((s.name, cell.col)) if t == "raw" and cell.row >= 2 else None
             exp = styles.expected_style(d, t, sheet_size=sp.size, format_key=key)
+            tf = (total_fill or {}).get(s.name, {}).get((cell.row, cell.col))
+            if tf is not None:
+                exp = styles.with_fill(exp, tf)               # v12: the total fill
             changed = tuple(m.attribute for m in styles.mismatches(cell, exp, attributes=attrs))
             out.append(_Target(s.name, cell.coord, cell.row, cell.col, t, exp, attrs, tuple(dict.fromkeys(changed)),
                                cell.value, key))
-    out += _empty_typed_targets(info, d, plan, attributes, extra, band)    # v11b; v11c band cells
+    out += _empty_typed_targets(info, d, plan, attributes, extra, band, total_fill)   # v11b; v11c band cells
     for sheet, coords in skipped.items():
         report.info("T-NUMFMT-SKIPPED", f"{len(coords)} check cells hold a value other than 0 or 1, so they keep "
                     "their number format", "convert the check to a 0/1 flag (checks.md), then run theme again",
@@ -332,7 +341,8 @@ def _band_additions(info: Any, d: Any, plan: dict[str, Any]) -> dict[str, list[t
 
 def _empty_typed_targets(info: Any, d: Any, plan: dict[str, Any], attributes: tuple[str, ...],
                          extra: dict[str, set[str]],
-                         band: dict[str, list[tuple[int, int]]] | None = None) -> list[_Target]:
+                         band: dict[str, list[tuple[int, int]]] | None = None,
+                         total_fill: dict[str, dict[tuple[int, int], str]] | None = None) -> list[_Target]:
     """v11b: with a style applied to a built workbook, the cells build styled but left empty (the cover legend's
     blank header and unit cells, a blank header cell of a notes table) are restyled too, with the cell type the
     manifest records for them, so that nothing of the earlier style stays on them. Typed cells are classified from
@@ -401,6 +411,9 @@ def _empty_typed_targets(info: Any, d: Any, plan: dict[str, Any], attributes: tu
             elif "align" not in attrs:
                 attrs = attrs + ("align",)                # v11c T3-4: as a fresh build aligns a band cell
             exp = styles.expected_style(d, ctype, sheet_size=sp.size)
+            tf = (total_fill or {}).get(name, {}).get((r, c))
+            if tf is not None:
+                exp = styles.with_fill(exp, tf)               # v12: the total fill
             changed = tuple(dict.fromkeys(m.attribute for m in styles.mismatches(ci, exp, attributes=attrs)))
             out.append(_Target(name, coord, r, c, ctype, exp, attrs, changed, None, None))
     try:
@@ -491,6 +504,25 @@ def _named_changes(path: Path, d: Any, manifest: dict[str, Any] | None) -> dict[
         wb = openpyxl.load_workbook(path)
     try:
         return styles.named_style_differences(wb, d)
+    finally:
+        try:
+            wb.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _v11_named_migrations(path: Path, d: Any, named: dict[str, Any]) -> list[str]:
+    """v12 fix r1 (F5): the names in `named` that styles.migratable_v11_named_styles accepts."""
+    import warnings
+
+    import openpyxl
+
+    from . import styles
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        wb = openpyxl.load_workbook(path)
+    try:
+        return styles.migratable_v11_named_styles(wb, d, list(named))
     finally:
         try:
             wb.close()
@@ -595,6 +627,10 @@ def _excel_ops(targets: list[_Target], d: Any, plan: dict[str, Any]) -> list[dic
             continue
         spec = styles.style_spec(d, t.cell_type, size=plan[t.sheet].size, format_key=t.format_key, value=t.value,
                                  attributes=t.attributes)
+        if "fill" in spec:
+            # v12 fix r1 (F2): the fill of the target's resolved look (the total fill on a total
+            # cell it colours), as the openpyxl writer applies it
+            spec["fill"] = t.expected.get("fill")
         key = (t.sheet, repr(sorted(spec.items())))
         groups.setdefault(key, []).append((t.row, t.col))
         specs[key] = spec
@@ -821,7 +857,7 @@ def _residual(path: Path, d: Any, plan: dict[str, Any], types: dict[tuple[str, s
             seen.add(key)
             if new_types.get(key) != types.get(key):
                 moved.setdefault(s.name, []).append(cell.coord)
-            exp = styles.expected_style(d, t.cell_type, sheet_size=sp.size, format_key=t.format_key)
+            exp = t.expected      # the look _targets gave it (v12: with the total fill where it applies)
             for m in styles.mismatches(cell, exp, attributes=t.attributes):
                 if m.attribute == "border" and _edge_ok(s.name, cell.coord, t):
                     continue
@@ -831,7 +867,7 @@ def _residual(path: Path, d: Any, plan: dict[str, Any], types: dict[tuple[str, s
     rest = [k for k in by_key if k not in seen and k[0] in plan]
     for key, cell in _read_cells(path, rest).items():
         t = by_key[key]
-        exp = styles.expected_style(d, t.cell_type, sheet_size=plan[key[0]].size, format_key=t.format_key)
+        exp = t.expected
         for m in styles.mismatches(cell, exp, attributes=t.attributes):
             if m.attribute == "border" and _edge_ok(key[0], key[1], t):
                 continue
@@ -900,8 +936,11 @@ def _keep_previous(dest: Path) -> Path | None:
 
 def _update_model(src: Path, dest: Path, d: Any, info: Any, report: Any, changed: int,
                   style_whole: bool = True, previous: Path | None = None,
-                  band: dict[str, list[tuple[int, int]]] | None = None) -> None:
-    """Manifest beside the result (dictionary fields) and reports/status.json when the result is in a model folder."""
+                  band: dict[str, list[tuple[int, int]]] | None = None,
+                  total_layout: dict[str, Any] | None = None) -> None:
+    """Manifest beside the result (dictionary fields) and reports/status.json when the result is in a model folder.
+    v12: `total_layout` ({"total_fill": mode, "total_fill_color": preset or None}, given when theme was given
+    --total-fill, --no-total-fill or --total-fill-color) is written into the manifest's layout."""
     from . import common, manifest, modelfolder
     if info.manifest is not None:
         data = dict(info.manifest)
@@ -914,6 +953,8 @@ def _update_model(src: Path, dest: Path, d: Any, info: Any, report: Any, changed
             for sheet, coords in band.items():
                 ct.setdefault(sheet, []).extend([rng, "heading"] for rng in compress_ranges(coords))
             data["cell_types"] = ct
+        if total_layout is not None:
+            data["layout"] = {**(data.get("layout") or {}), **total_layout}   # v12: read by the next audit
         if getattr(d, "style_name", None) and style_whole:
             data["style"] = d.style_name           # v11: the style theme applied, read by the next audit
         elif getattr(d, "style_name", None):
@@ -1015,7 +1056,8 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
                    borders: bool = False, views: bool = False, dry_run: bool = False,
                    strict: bool = False, align: bool = False, raw_sheets: Sequence[str] | None = None,
                    verify: bool | None = None, calc_tolerance: float | None = None,
-                   style: str | None = None) -> Any:
+                   style: str | None = None, total_fill: str | None = None,
+                   total_fill_color: str | None = None) -> Any:
     """Returns a common.Report (data: cells changed per sheet and attribute; output path).
     `dictionary` is a lib.dictionary.Dictionary, a path of an override file, or None (the model folder's
     override when the workbook sits in a model folder, else the plugin dictionary). `style` (v11, --style): a
@@ -1023,7 +1065,11 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
     manifest records, else none. `verify` (default: when
     Excel is available) recalculates copies of both files in Excel before the value comparison.
     `calc_tolerance`: relative tolerance for calculated values in that comparison (default
-    workbook.DEFAULT_CALC_TOLERANCE); typed values are compared exactly."""
+    workbook.DEFAULT_CALC_TOLERANCE); typed values are compared exactly. v12: `total_fill` (--total-fill MODE, or
+    "off" for --no-total-fill) and `total_fill_color` (--total-fill-color PRESET) set the total fill; without them
+    the workbook keeps the total fill its manifest records, in the colour of the look theme applies (the preset
+    recorded, else the look's built-in colour). A workbook without a manifest gets no total fill
+    (T-TOTAL-FILL-NONE)."""
     from . import classify, common, compat, excel, workbook
     tolerance = compat.check_calc_tolerance(calc_tolerance)
     src = Path(os.path.abspath(common.native_path(path)))
@@ -1058,7 +1104,35 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
                        "where each band ends; this workbook has none, so headings get no fill and the base heading "
                        "font colour (dark text) instead of white text on one filled cell",
                        "to get the band, rebuild the model with rotm.py build --style; otherwise nothing to do")
-    targets = _targets(info, d, plan, types, attributes, report, band)
+    # v12: the total fill: the command line wins over the manifest's layout
+    rec_mode, rec_preset = styles_mod.layout_total_fill(info.manifest)
+    from . import schemas
+    if total_fill is not None and total_fill not in schemas.TOTAL_FILL_MODES:
+        raise common.Refusal(f"--total-fill: '{total_fill}' is not a total-fill mode", key="total-fill",
+                             fix="use one of: " + ", ".join(schemas.TOTAL_FILL_MODES))
+    tf_mode = total_fill if total_fill is not None else rec_mode
+    tf_given = total_fill_color is not None and bool(str(total_fill_color).strip())
+    tf_preset = str(total_fill_color).strip().casefold() if tf_given else rec_preset
+    if tf_preset is not None:
+        d.total_fill_hex(tf_preset, origin="--total-fill-color" if tf_given else "manifest layout.total_fill_color")
+    total_layout = ({"total_fill": tf_mode, "total_fill_color": tf_preset}
+                    if total_fill is not None or tf_given else None)
+    total_cells: dict[str, dict[tuple[int, int], str]] = {}
+    if tf_mode != "off" and not info.manifest:
+        report.warning("T-TOTAL-FILL-NONE", f"--total-fill {tf_mode} needs the manifest of a built model to know "
+                       "which cells are totals; this workbook has none, so no total is filled",
+                       "rebuild the model with rotm.py build --total-fill " + tf_mode)
+        total_layout = None
+    elif tf_mode != "off":
+        total_cells = styles_mod.manifest_total_fill(info.manifest, d, mode=tf_mode, preset=tf_preset)
+        n = sum(len(v) for v in total_cells.values())
+        hexv = d.total_fill_hex(tf_preset)
+        report.info("T-TOTAL-FILL", f"total fill {tf_mode}: {n} total cells in {hexv} "
+                    f"({'preset ' + tf_preset if tf_preset else 'the built-in colour of the look'})", "",
+                    data={"mode": tf_mode, "preset": tf_preset, "fill": hexv,
+                          "cells": {k: compress_ranges(sorted(v)) for k, v in total_cells.items()}})
+    report.data["total_fill"] = {"mode": tf_mode, "preset": tf_preset}
+    targets = _targets(info, d, plan, types, attributes, report, band, total_cells)
     changed = [t for t in targets if t.changed]
     if band:
         n = sum(len(v) for v in band.values())
@@ -1073,12 +1147,22 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
     # and writes the manifest only when it writes a restyled workbook.
     published = not style_name
     if named and published:
+        # v12 fix r1 (F5): 'rotm check' and 'rotm alert' as 0.11.0 shipped them (black, not italic)
+        # are migrated with the cells (R1); any other differing named style is left alone as before
+        migrate = _v11_named_migrations(src, d, named)     # reported with T-NAMED-STYLES below
+        keep = {k: v for k, v in named.items() if k not in migrate}
+        migrated = {k: v for k, v in named.items() if k in migrate}
+        named = keep
+    else:
+        migrated = {}
+    if named and published:
         report.warning("T-NAMED-STYLES-DIFFER", f"{len(named)} of the plugin's named cell styles differ from the "
                        f"definition a fresh build gives them ({', '.join(sorted(named))}); with no style named, "
                        "theme leaves named cell styles as they are",
                        "to rewrite them on purpose, name the look: rotm.py theme <workbook> --style <name> (for the "
                        "default look: --style maximus)", data={"named_styles": sorted(named)})
         named = {}
+    named = {**named, **migrated}
     cover = _cover_texts(info, plan, d, report)            # v11b fix pass (F2)
     intended = workbook.Intended(kind="styles_only", texts=dict(cover))
     if named:
@@ -1141,7 +1225,11 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
         return report
     if not changed and not views and not named and not cover and not band:
         report.info("T-UNCHANGED", "no cell needed a change", "")
-        if published:
+        # v12 fix r1 (F3): a total-fill option given on the command line is recorded in the manifest
+        # even when no cell changes (in place: the manifest; with -o: the copy and its manifest); with no such
+        # option the 0.10.2 rule below holds unchanged
+        record_layout = total_layout is not None and info.manifest is not None
+        if published and not record_layout:
             # v11c release pass (R1, R2): as 0.10.2: in place nothing is written; -o gets a copy of the original
             # and no manifest is written or changed
             if not in_place:
@@ -1161,7 +1249,7 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
         if info.manifest is not None:
             # v11b fix pass (F3): the manifest still records the style and dictionary theme applied, beside the
             # copy and in place
-            _update_model(src, dest, d, info, report, 0, previous=previous, band=band)
+            _update_model(src, dest, d, info, report, 0, previous=previous, band=band, total_layout=total_layout)
             report.finish(strict)
         _follow_up_note(report, dest, dictionary, use, raw_sheets, d.style_name, styles_mod.has_band(d))
         return report
@@ -1239,7 +1327,7 @@ def theme_workbook(path: str | Path, *, out: str | Path | None = None, in_place:
         report.data["written"] = True
         report.finish(strict)
         _update_model(src, dest, d, info, report, len(changed), style_whole=(left == 0), previous=previous,
-                      band=band)
+                      band=band, total_layout=total_layout)
         report.finish(strict)
         _follow_up_note(report, dest, dictionary, use, raw_sheets, d.style_name, styles_mod.has_band(d))
         return report
@@ -1305,6 +1393,8 @@ def add_theme_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-verify", action="store_true",
                    help="do not recalculate copies in Excel before comparing values (default: verify when Excel "
                         "is available)")
+    from . import build
+    build.add_total_fill_arguments(p, what="theme")         # v12
     from . import compat
     compat.add_calc_tolerance_argument(p)
     p.add_argument("--dry-run", action="store_true", help="report what would change; write nothing")
@@ -1321,5 +1411,6 @@ def run_theme(args: argparse.Namespace) -> int:
                             align=getattr(args, "align", False), raw_sheets=raw or None,
                             verify=False if getattr(args, "no_verify", False) else None,
                             calc_tolerance=getattr(args, "calc_tolerance", None),
-                            style=getattr(args, "style", None))
+                            style=getattr(args, "style", None), total_fill=getattr(args, "total_fill", None),
+                            total_fill_color=getattr(args, "total_fill_color", None))
     return report.emit(args.json, quiet=getattr(args, "quiet", False))

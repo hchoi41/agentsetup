@@ -85,6 +85,36 @@
     "input_sha256": "d6aca9204f7f9c955b6d24df9e455e0ba2ba7cd3794e39d4c8c912d669563334",
     "output_sha256": "a03dbc2cac5cf121615f80f5e3a0c4b0d32b9138e7753ed70cc28c79807a128e",
     "at": "2026-11-26T09:16:32+09:00"
+   },
+   {
+    "step": "build",
+    "input_sha256": null,
+    "output_sha256": "81d3f18e283229b3c5bce5cda36f060f99f87d9cb73774b44b2aca0a14d7ba84",
+    "at": "2026-12-11T00:39:30+09:00"
+   },
+   {
+    "step": "check",
+    "input_sha256": "81d3f18e283229b3c5bce5cda36f060f99f87d9cb73774b44b2aca0a14d7ba84",
+    "output_sha256": "1fd2f253374d2c2647da4ab9ff377de2246a37bb5395bd739fa18afcfe5ecd74",
+    "at": "2026-12-11T00:39:33+09:00"
+   },
+   {
+    "step": "build",
+    "input_sha256": null,
+    "output_sha256": "918b3c4f04bb90ad8077722371731361fc57f8b5d75b074147221830eba0f67d",
+    "at": "2026-12-11T01:54:51+09:00"
+   },
+   {
+    "step": "build",
+    "input_sha256": null,
+    "output_sha256": "2709a372b18423271262f512ca152cc8cd2ff6b6a01e1d8d4a9710ed6a045743",
+    "at": "2026-12-11T02:21:31+09:00"
+   },
+   {
+    "step": "check",
+    "input_sha256": "2709a372b18423271262f512ca152cc8cd2ff6b6a01e1d8d4a9710ed6a045743",
+    "output_sha256": "675dbcde71f4c2d1b467ff83c178474d83b9c562419205ba51dceb5372c86942",
+    "at": "2026-12-11T02:21:31+09:00"
    }
   ]
  }

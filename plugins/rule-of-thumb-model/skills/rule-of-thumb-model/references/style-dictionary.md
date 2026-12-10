@@ -6,6 +6,7 @@
 - Every value in the file carries a `source`. Section 10 lists every value with its source; it is generated from the JSON file, so the two cannot differ (a test checks this).
 - A project changes the look with its own file `<model>/style_overrides.json` (section 4). Nobody edits `style_dictionary.json` for one project.
 - A style is a whole look chosen by one name (section 3a): `maximus` (the default look), `bw`, `candy`, `cfi`, `mckinsey` or `365career`. Arial and the sizes 8 and 9 are the same in every style.
+- v12 (0.12.0): the check cells are light grey italics in every style, and the layout option total fill colours the cells of totals in a mild fill (section 3b).
 
 ## 1. Max's fixed points
 
@@ -24,7 +25,7 @@ What the dictionary takes from them:
 - Sheet titles are 9 on every sheet, also on a size-8 sheet.
 - Column headers: fill D9D9D9 (light grey).
 - Row headers: fill F2F2F2, a lighter grey than the column headers.
-- Minimal colour: the default palette has 7 colours: 000000 text, D9D9D9 and F2F2F2 header greys, FFF2CC input fill, 595959 note text, 808080 header rule, FF0000 for a failing check (FAIL) or a raised alert (ALERT) only.
+- Minimal colour: the default palette has 8 colours: 000000 text, D9D9D9 and F2F2F2 header greys, FFF2CC input fill, 595959 note text, 808080 header rule, 767676 check and alert text (since 0.12.0), FF0000 for a failing check (FAIL) or a raised alert (ALERT) only.
 - The two hex values of the greys are the plugin's choice within Max's description (research synthesis v2, decision D18). Max named no hex value.
 
 These are fixed points. They are not claims to check against the research.
@@ -64,7 +65,7 @@ The owner's note of 2026-12-05 (not shipped with the plugin) names five looks an
 | Style | Also called | What it looks like |
 | --- | --- | --- |
 | `maximus` | `suit-and-tie` | The default look, unchanged (sections 1 to 3). Naming it changes no cell format; the cover's legend heading, its Dictionary line and the manifest name it. |
-| `bw` | `barebone`, `black-and-white`, `BW` | No fill anywhere and every font colour black. Column headers bold with a thin black rule under them. Inputs in a thin black box. Notes in italic black. A failing check shows FAIL or ALERT in bold black, with no `[Red]` in the number format. The check cells are bold also when they show OK: a conditional format that makes only FAIL bold would be a rule the audit reports (S-CF). |
+| `bw` | `barebone`, `black-and-white`, `BW` | No fill, except the total fill when that option is on (section 3b), and every font colour black except the check and alert cells, which are grey 767676 italic since 0.12.0. Column headers bold with a thin black rule under them. Inputs in a thin black box. Notes in italic black. A failing check shows FAIL or ALERT in bold black, with no `[Red]` in the number format. The check cells are bold also when they show OK: a conditional format that makes only FAIL bold would be a rule the audit reports (S-CF). |
 | `candy` | none | The look of the owner's reference workbook, read from his eight photos of 2026-12-06 (not shipped with the plugin): typed values (inputs) in blue 4472C4 on a pale yellow fill FFFFCC, each in a thin box; references to other sheets (cells of type import) in green 008000; column headers plain (not bold, no fill) with a thin rule above and below; no fill on row labels and units; totals as the base look; section titles (cells of type heading) in white bold text FFFFFF on a navy band 1F3864 across the sheet (the band rule below). Four of the five colours are the project manager's estimates from the photos (source `PM`; the white of the section titles is as the photos show), and all five sit in one block, `colors.candy_*`, for the owner to replace. |
 | `cfi` | none | Measured from 253 workbooks of CFI's template library and 21 CFI course workbook families on the owner's PC, and read in CFI's Financial Modeling Guidelines and three CFI web pages: typed numbers in blue 3271D2 with no fill; titles in that blue on a light-blue fill D9E5F7; column headers with no fill and a medium blue rule under them; row labels and units with no fill; totals not bold, with a hairline above; notes in black. Formulas, links (also to other sheets) and headings keep the base look, which already has the measured value. Checks keep the base look because their measurement was weak (italic in 71.6% of check cells, found by a weak detector), not because the base is the measured value. The plugin's choices where the evidence gives two candidates (source `PM`): the medium blue header rule (the other: the base thin grey rule) and the title fill D9E5F7 (the other: BDD1F1). Green links to other sheets stay available as `--use links_green`. |
 | `mckinsey` | none | Follows the colour words of McKinsey's own model guide (the user guide of the DCF model sold with the book Valuation: "yellow for inputs, blue for links, and white for calculations") and the text and rule colours measured in the exhibits of 14 McKinsey report PDFs. No McKinsey workbook was found or measured. Inputs on the base pale yellow fill FFF2CC; links (cells of type link or import: references on the same sheet and to other sheets) on a light-blue fill DDEBF7; black text with footnotes in grey 656565; no fill on column headers, row labels and units; the base thin grey rule under column headers. The shades of yellow and blue are the plugin's, not McKinsey's; the blue link fill is for Max to confirm (source `PM`). |
@@ -78,7 +79,41 @@ The owner's note of 2026-12-05 (not shipped with the plugin) names five looks an
 - How a style is chosen: `"style"` in the specification, or `--style NAME` on build, theme and audit. The command line wins over the specification. Names and the other names are read without regard to case. A style name is lower-case letters, digits and `_`, and may start with a digit (`365career`). An unknown name is refused with the nearest name when one is close enough (difflib ratio 0.6 or more; the refusal also lists every style) ("did you mean 'candy'?"), and nothing is written.
 - What a style may change: colours, fills, borders, bold and italic of the cell types, and the check and alert number formats. It may not change the font, the sizes, the sheet types or any other number format; the dictionary is refused if one tries.
 - The manifest records the style's canonical name (`"style": "bw"`), and the cover's legend names it ("Cell types (style bw)", and the Dictionary line of the Build record). theme with a style sets these two cover texts to the style it applies; they are the only values theme changes. When it does not find them once each, it leaves the cover as it is and warns (`T-COVER-STYLE`). audit, check and theme read the style from the manifest, so a styled build audits without `--style`. For a styled build only, the audit also compares the manifest's `dictionary_sha256` with the style's hash in the current dictionary and warns `W-STYLE-HASH` when they differ (the dictionary the workbook was built with differs from the current one for that style: the style's own values or the base values it keeps); a workbook with no style in its manifest is not compared, as before 0.11.0.
-- Without a style the build is the 0.10.2 build apart from the version text (the cover's Built with line, the document properties, the manifest's `plugin_version`): the manifest has no `style` key and the legend says "Cell types". With `--style maximus` the cell formats are the same; the cover's legend, its Dictionary line and the manifest name the style.
+- Without a style the build is the 0.10.2 build apart from the version text (the cover's Built with line, the document properties, the manifest's `plugin_version`) and, since 0.12.0, the grey italic check and alert cells (section 3b): the manifest has no `style` key and the legend says "Cell types". With `--style maximus` the cell formats are the same; the cover's legend, its Dictionary line and the manifest name the style.
+
+## 3b. Check cells and the total fill (v12)
+
+The owner's instruction of 2026-12-10 (source key `MAXV12`, not shipped with the plugin) asks for two things in every style. The hex values come from web research of the same day (source key `WEB`, with a tag per claim) and from the v12 build's own choices (source key `PMV12`), for the owner to confirm.
+
+Check cells in light grey italics:
+
+- The cell types `check` (the Result cell, column I, of a check of severity error on the checks sheet) and `alert` (the Result cell of an alert row) have the font colour `check_text` 767676 and are italic, in every style; so do the two sample cells of the cover's legend. The owner calls these cells "AUDIT". The other cells of a check row (actual, expected, difference) are calculations and keep the calc look. A block sheet holds no check row: its only check cell is the link to the master check in C2, of type `master_check`.
+- 767676 is the lightest grey that meets WCAG AA for text of normal size on white (4.54 to 1); Arial 8 and 9 are text of normal size. It is close to the grey of Excel's built-in Explanatory Text style (7F7F7F, 4.00 to 1, below AA). It is darker than `rule_line` 808080 and lighter than `note_text` 595959, so checks and notes stay apart.
+- A failing check stays visible. In every style but `bw` the number format `check` shows FAIL in red (`[Red]`), and `alert` shows ALERT in red; a passing check shows OK in the grey. In `bw` the check cells stay bold (the bw rule), and the bw formats carry `[Black]`, so FAIL and ALERT show in bold black italic, not in the grey.
+- The master check (cell type `master_check`) is not changed: black, bold, not italic, and its stored number format is the 0.11.0 one in every style (it has a number-format key of its own, `master_check`, so `bw`'s `[Black]` check formats do not reach it). It is the one status every sheet except the raw and helper sheets shows; it keeps the strongest contrast, so a FAIL there stands out in every style (red bold, or black bold in `bw`).
+- An error value (such as #REF!) in a check Result cell shows in the grey italic of the cell, because a number format colours numbers, not error values; the master check shows it in bold black, so the failure stays visible there.
+- A layer that changes the check format and not the master check's (a style, a named override or a project's override file that sets `number_formats.check` only) changes the master check's format too, as in 0.11.0, where the master check took its format from the key `check`; `bw` sets both keys, so its master check keeps the format without `[Black]`.
+- Not checked by audit: italic (as before). The font colour is checked (S-FONTCOLOR).
+
+The total fill (a layout option, like merged headings):
+
+- `--total-fill row|col|both|off` on build and theme, or `"layout": {"total_fill": "both"}` in the specification; `--no-total-fill` is the same as `--total-fill off`. The command line wins over the specification. The default is off: totals get no fill, and the build is as in 0.11.0 apart from the check cells.
+- row: the total row at the bottom of each block; col: the total column at the right. Only the total row and total column of grid and measures blocks are filled; an item of an items block is never filled, whatever its name; a mode that matches no cell fills nothing and says so in a note.
+- `row` fills the cells of type `total` on each block's total row (the totals across the value columns, the grand total included). `col` fills the cells of each block's total column (the row totals at the right, cells of type `calc`) and the grand total where the total row crosses it. `both` fills both. Only cells build wrote are filled: the "Total" label, the unit, the "Total" column header and an empty cell of a measure without a total keep their own look. Raw, helper, inputs and checks sheets have no totals. The cover holds one total-typed cell, the legend's sample, and it is never filled: the option fills only the total row and total column of blocks.
+- The colour: a preset named with `--total-fill-color grey|blue|green|sand|rose` (or `layout.total_fill_color`), else the built-in colour of the look in force, `colors.total_fill`, which every style sets: maximus D9E1F2 (blue), bw EDEDED (grey), candy EDEDED, cfi EDEDED, mckinsey EDEDED, 365career D9E1F2. The presets are the "Lighter 80%" tints of the Office theme accents, the fills of Excel's "20% - AccentN" cell styles (rose from the Office 2007-2010 theme). The table "Total fill presets" in section 10 lists them with their sources. The colour applies only when the mode is row, col or both; named alone, with the mode off, it fills nothing and is only recorded. A later `theme --total-fill MODE` on that workbook uses the recorded preset; a later build uses it only when the specification's `layout.total_fill_color` or the `--total-fill-color` flag names it.
+- Why each built-in: a preset that sits close to a fill the style already has is not its built-in. maximus has grey headers (D9D9D9, F2F2F2), so its built-in is blue; cfi's title fill D9E5F7 and mckinsey's link fill DDEBF7 are light blues, so theirs is grey; candy's input font is blue and its links green, so its built-in is grey; bw stays without a hue (grey); 365career's navy suits the pale blue.
+- A preset is the user's choice and may sit close to a fill of the style. The pairs within about 5 dE (CIE76, computed by script over the five presets and six styles): grey EDEDED on `maximus`, 1.7 dE from the row-header and unit fill F2F2F2; blue D9E1F2 on `cfi`, 1.8 dE from the title fill D9E5F7; blue D9E1F2 on `mckinsey`, 4.5 dE from the link and import fill DDEBF7. No other pair is closer than 6 dE.
+- In `bw` the total fill is the one exception to "no fill", and only when the option is on.
+- The fill replaces the cell type's own fill on the filled cells only. Font, bold, border and number format stay the cell type's.
+- The manifest records the option and the preset when either is given (`"layout": {"total_fill": "both", "total_fill_color": null}`). build, theme and audit find the filled cells with one function (`styles.total_fill_cells`) from the manifest's blocks and cell types. audit S-FILL expects the total-fill colour on exactly those cells and the cell type's own fill on every other cell that holds a value; this placement check applies to typed cells that hold a value. Not checked (as for the band, and as in 0.11.0 for every fill): a fill put by hand on an empty cell, and a pattern fill in the total-fill colour (audit reads it as the fill). Without a manifest (none, or one the reader refuses) the accepted fills are the cell types' fills, as in 0.11.0: a workbook with a total fill audited apart from its manifest gets S-FILL on each filled total (the message says the fill is a total-fill colour and that the audit cannot tell whether it belongs there); audit it with its manifest. A recorded preset the dictionary does not know is a warning (S-FILL) that names the nearest preset. A recorded mode outside off, row, col and both makes the manifest not valid: the audit then runs without it (note "manifest not used"), as for any key of a manifest that is not valid.
+- theme: without `--total-fill` or `--total-fill-color` a workbook keeps the total fill its manifest records, in the colour of the look theme applies (the recorded preset, else that look's built-in colour). With one of them theme sets the fill and, when the workbook has a manifest, records it, also when no cell changes. A request for row, col or both on a workbook without a manifest gives `T-TOTAL-FILL-NONE` (a warning: exit 1 under `--strict`), fills nothing and records nothing; off or a preset alone on such a workbook gives no total-fill line. theme keeps a recorded preset until another is named; to return to the style's built-in colour, rebuild without a preset (`build --force --total-fill <mode>`, with `layout.total_fill_color` removed from the specification if it is set there).
+- A total fill set with theme lasts until the next rebuild: build reads only the specification and its flags, as for the style and merged headings. To keep it, put `layout.total_fill` (and `total_fill_color`) in the specification.
+
+Upgrading a model built before 0.12.0:
+
+- Every model built before 0.12.0 gives S-FONTCOLOR on its check and alert cells (`bw` also S-NUMFMT on them, and a styled build W-STYLE-HASH) until it is rebuilt or restyled; the audit-on-write hook stops on such a workbook once it audits it again. While a clean strict audit of the unchanged file, made before the upgrade, is on record, the hook reuses it and does not stop; after upgrading, run `rotm.py audit <model> --strict` once on each model (checked on 2026-12-11 on the published 0.11.0 example: the hook reused the old clean record; after `audit --strict`, which exits 1, the hook audits again and stops). The master-check cells are not flagged. Checked on 2026-12-11 on a 0.11.0 unstyled build and a 0.11.0 `bw` build of the example: `audit --strict` exits 1 (unstyled: 4 warnings, S-FONTCOLOR; `bw`: 9 warnings, S-FONTCOLOR, S-NUMFMT and W-STYLE-HASH).
+- Remedies (each then gives `audit --strict` exit 0 on both builds): `rotm.py build <model> --force` rebuilds from the specification and records 0.12.0 in the manifest; `rotm.py theme <workbook> --in-place` (no `--style` needed) restyles the check and alert cells and the named styles 'rotm check' and 'rotm alert', keeps the recorded style, keeps a `.bak` copy and records the current dictionary in the manifest.
+- On a machine without Excel, theme writes the restyled workbook without saved formula values until Excel opens and saves it (in place, a `.bak` copy of the original is kept). Where saved values matter, restyle on a machine with Excel, or rebuild and run check there.
 
 ## 4. A project's own override
 
@@ -112,6 +147,7 @@ Example: inputs in blue font without fill, and the column-header grey of a clien
   - With a manifest, each cell is compared with the look of its cell type: font name, size, font colour and fill on every cell the manifest types; bold on column headers, titles, headings, totals, outputs and the master check.
   - S-NUMFMT compares the number format of these cells with the dictionary: the cells whose cell type fixes a format (not `item`), the raw columns (the format key build recorded for the column in the manifest, `formats`, else the column type's default), the scalar inputs (their format key), the header cells that show an item of an input list, and the header cells of a block whose rows or columns are given as `same_as` another block (the format of the label cell each links to, followed to the end of a chain of `same_as`; a format given on the `same_as` node wins). It does not compare the format of block cells or helper cells: the manifest records no format key for a block cell, and a helper cell has the cell type `calc`, whose format is the item's.
   - A header cell that shows an item of an input list is compared with the format build gives it (the block's rows or columns format, else the list's format, else date for row headers or month for column headers when the item is an ISO date, else General); a header of a list whose format is text may hold the text format or General.
+  - The total fill (v12, with a manifest whose layout records `total_fill` row, col or both): on the cells the total fill colours, S-FILL expects the total-fill colour (section 3b); on every other cell, the cell type's own fill.
   - S-BAND (v11c, with a manifest): with a look whose heading has a fill, each band cell (section 3a, the band rule), empty ones included, must carry the heading fill; one finding per heading row.
   - Without a manifest, the cell types are not known: the font must be the dictionary's font, the size 8 or 9, and the fill and the font colour must be colours of the dictionary's palette. Bold and number formats are not compared.
 - borders and alignment: not audited. build writes them into every cell it makes, and theme writes them with `--borders` and `--align`; a border or an alignment changed by hand afterwards gives no finding. Italic, wrap and locking are not audited either.
@@ -183,7 +219,7 @@ Verified on this PC for the styles and merged headings (2026-12-05, and 2026-12-
 - Restyle: theme with style X on a workbook built with style Y, for all 30 ordered pairs of the six styles without merged headings and 3 pairs with them: theme and `audit --strict` exit 0, and every cell has the same font, fill, border and number format as a fresh build with X (`test_theme_restyles_every_ordered_pair_and_leaves_nothing_of_the_first`, `test_theme_restyles_a_merged_build_and_leaves_nothing_of_the_first`; the build's own run did all 30 pairs with merged headings as well).
 - `365career`, `365careers` and `365Career` resolve to `365career`; `365carer` is refused with "did you mean '365career'?" by build, theme and the specification, and nothing is written.
 - The default build is the 0.10.2 build apart from the version text: the six shipped models, built with the version text set to 0.10.2 for the comparison, give the same 110 workbook parts (over the six models; the creation and modification times in the document properties blanked) and the same 6 manifests (without `built_at`) as 0.10.2. The look hash of the default and of `maximus` is `f25cfe3c...`, as in 0.10.2. With `--style maximus` the cell formats are the same as the default build's; the cover and the manifest name the style.
-- `bw`: no cell of the built workbook has a fill, a font colour other than 000000 or `[Red]` in its number format.
+- `bw` (a 0.11.0 record; since 0.12.0 the check and alert cells are grey 767676 italic, and the total fill, when on, adds a fill): no cell of the built workbook has a fill, a font colour other than 000000 or `[Red]` in its number format.
 - `--style maximus` gives the same format in every cell as the default build; only the cover's legend line, the Dictionary line of the Build record and the manifest's `style` key differ.
 - theme with each style on a workbook made by openpyxl, and the follow-up audit it prints, exit 0.
 
@@ -223,7 +259,10 @@ Not verified:
 | BOOKS | Book research (research ..._research_books_v1.md); claim checks in research/verify/books_check_v1.json. |
 | GUIDES | Local guides research (research ..._research_local_guides_v1.md), including Max's own files (its section C); claim checks in research/verify/local_guides_check_v1.json. |
 | PLATFORMS | Platform research (research ..._research_platforms_standards_v1.md); claim checks in research/verify/platforms_standards_check_v1.json. |
-| PLUGIN | The plugin's own choice (design rotm_design_v1.md, or builder M2); listed for Max to decide where it matters. |
+| PLUGIN | The plugin's own choice (design rotm_design_v1.md, or builder M2); listed for the owner to decide where it matters. |
+| MAXV12 | The owner's instruction of 2026-12-10 (not shipped with the plugin): in every style the check cells (cell types check and alert; the owner calls them 'AUDIT') are light grey italics, the master check stays bold and a failing check stays visible; a layout option total fill (off, the default, row, col or both) that fills the cells of totals; five presettable mild, professional fill colours for it; a built-in total-fill colour in every style that does not clash with the style's own fills. It names the looks; it gives no hex values. |
+| WEB | Web research of 2026-12-10 for v12 (not shipped with the plugin), cited by tag: WEB/wcag-aa (WCAG 2.x contrast: 4.5 to 1 for text of normal size, which Arial 8 and 9 are; webaim.org/articles/contrast; ratios computed by script with the WCAG relative-luminance formula against white FFFFFF); WEB/excel-explanatory-text (Excel's built-in cell style 'Explanatory Text': italic, font 7F7F7F, read from openpyxl.styles.builtins by script); WEB/office-theme (the Office 2013-2022 theme accents 4472C4, ED7D31, A5A5A5 and 70AD47 and their 'Lighter 80%' tints, the fills of Excel's '20% - AccentN' cell styles; learn.microsoft.com and the Sencha Office.js theme definition); WEB/fast (FAST Standard 02c rule 2.01-05 gives grey shading a meaning of its own, intra-sheet counter-flows); WEB/macabacus (muted fills recede; macabacus.com); WEB/icaew (ICAEW Intro to Financial Modelling part 8: use colour sparingly; yellow is the input-fill norm). Distances between colours are CIE76 dE, computed by script. |
+| PMV12 | Decisions by the project manager and builder of the v12 build where the research gives a choice (the builder's brief of 2026-12-10; not shipped with the plugin); not the owner's own values; listed for the owner to confirm. |
 
 ### Font and sizes
 
@@ -256,10 +295,29 @@ Not verified:
 | input_fill | FFF2CC | GUIDES C-1 and C-4 (Max's own files mark inputs on a fill: 'Blue font on amber fill', '파란 숫자와 옅은 노란색 셀'; C-1 read again by M2 from the copy in build/foreign, Cover B7, and FFF2CC is the fill on its Assumptions C23:E23); SURVEY pass 2 (FFF2CC on 13.4% of 1,516 typed numbers in Max's prior work; the figure is read in check #10); ICAEW (a fill and/or border, not font colour alone; check C2.2); SYNTHESIS D16 option B |
 | rule_line | 808080 | SYNTHESIS D8 (thin 808080 rules, builder default); GUIDES L-69 (grey rather than black borders; not re-checked) |
 | note_text | 595959 | SYNTHESIS D8 (regular 595959 notes; section 3 row 21); R2 section 5 (dark grey notes, a proposal) |
+| check_text | 767676 | MAXV12 (check cells in light grey italics in every style); WEB/wcag-aa: 767676 is 4.54 to 1 on white, the lightest grey that meets WCAG AA (4.5 to 1) for text of normal size such as Arial 8 or 9; WEB/excel-explanatory-text: close to the grey of Excel's built-in Explanatory Text style, 7F7F7F (4.00 to 1, below AA). Darker than rule_line 808080 (3.95 to 1) and lighter than note_text 595959, so checks and notes stay apart. Fallbacks for the owner: 7F7F7F (Excel's exact value) or 595959 (darker) |
 | fail_text | FF0000 | PLUGIN: the [Red] colour of the check number format, used only for failing checks (design 9.5); SYNTHESIS D8 (FF0000 for failing checks) |
 | input_blue | 0000FF | SYNTHESIS D16 option A; SURVEY F (Kaplan: 0000FF on 86.4% of 2,374 typed numbers, check #7; CFI: 3271D2 on 62.8% and 0000FF on 24.4% of 9,063, check #8); GUIDES L-50 (CFI p.83, check L-50) |
 | link_green | 008000 | SYNTHESIS D17 option; SURVEY pass 2 (Max's prior work: 008000 on 38.9% of 522 pure links, check #12); GUIDES L-50 (green for links to other sheets, check L-50); GUIDES C-1 (Max's legend: 'Green font' = cross-sheet link) |
 | export_red | FF0000 | FAST 1.01-06 (red font for exports, check C1.9) |
+| total_fill | D9E1F2 | MAXV12 (a built-in total-fill colour in every style, used when the total fill is on and no preset is named); PMV12: the value of the plugin dictionary, so the built-in of maximus and of a build with no style: the preset blue (total_fill_blue). maximus already uses greys (col_header_fill D9D9D9, row_header_fill F2F2F2) and a yellow (input_fill FFF2CC); the preset grey EDEDED would merge with the row-header band (1.7 dE from F2F2F2), and WEB/fast gives grey shading another meaning. Blue is at least 9.6 dE from every maximus fill and 29.9 dE from the input fill; black text 16.0 to 1 |
+| total_fill_grey | EDEDED | WEB/office-theme: the Office theme Accent3 A5A5A5 at Lighter 80% (the '20% - Accent3' cell-style fill); black text 17.94 to 1; 6.3 dE from white, the faintest preset on screen and in print; WEB/macabacus (muted grey recedes) |
+| total_fill_blue | D9E1F2 | WEB/office-theme: the Office theme Accent1 4472C4 at Lighter 80% (the '20% - Accent1' fill, Excel's light table blue); black text 16.0 to 1; at least 10.2 dE from the other presets |
+| total_fill_green | E2EFDA | WEB/office-theme: the Office theme Accent6 70AD47 at Lighter 80% (the '20% - Accent6' fill); black text 17.59 to 1; at least 11.8 dE from every other preset and 12.1 dE from every fill of a style |
+| total_fill_sand | FCE4D6 | WEB/office-theme: the Office theme Accent2 ED7D31 at Lighter 80% (the '20% - Accent2' fill); black text 17.21 to 1; 13.1 dE from the input fill FFF2CC; WEB/icaew (Excel's own Input style is peach: avoid it where inputs use that style) |
+| total_fill_rose | F2DCDB | PMV12: the Office 2007-2010 theme Accent2 C0504D at Lighter 80% (the Excel 2007-2010 '20% - Accent2' fill; from knowledge of the Office 2007 theme, not checked on the web); black text 16.04 to 1; nearest preset sand at 7.2 dE. It replaces lavender E4DFEC, 4.9 dE from blue (too close to tell apart at Arial 8); lavender is the fallback. Caveat: a pink-red may read as 'error' next to a red FAIL |
+
+### Total fill presets
+
+The colours `--total-fill-color` (or the specification's `layout.total_fill_color`) can name. Without a preset the total fill takes `colors.total_fill`, the built-in colour of the look in force (each style sets its own).
+
+| Preset | Colour key | Hex | Source |
+| --- | --- | --- | --- |
+| grey | total_fill_grey | EDEDED | MAXV12 (five presettable mild, professional fill colours for the total fill); the colour colors.total_fill_grey (its source gives the research) |
+| blue | total_fill_blue | D9E1F2 | MAXV12 (five presettable mild, professional fill colours for the total fill); the colour colors.total_fill_blue (its source gives the research) |
+| green | total_fill_green | E2EFDA | MAXV12 (five presettable mild, professional fill colours for the total fill); the colour colors.total_fill_green (its source gives the research) |
+| sand | total_fill_sand | FCE4D6 | MAXV12 (five presettable mild, professional fill colours for the total fill); the colour colors.total_fill_sand (its source gives the research) |
+| rose | total_fill_rose | F2DCDB | MAXV12 (five presettable mild, professional fill colours for the total fill); the colour colors.total_fill_rose (its source gives the research) |
 
 ### Number formats
 
@@ -282,6 +340,7 @@ Not verified:
 | flag | `0` | SYNTHESIS D9 (0/1 flags and exception counts, so a zero stays visible); R2 section 5 |
 | check | `[Red]"FAIL";[Red]"FAIL";"OK"` | PLUGIN (design 9.5): 0 shows OK, 1 shows FAIL in red; MAX (minimal colour: no fill, no conditional format) |
 | alert | `[Red]"ALERT";[Red]"ALERT";"OK"` | PLUGIN (v4, J-1): the Result cell of an alert row: 0 shows OK, 1 shows ALERT in red; an alert is not a failure and is not part of the master check; MAX (minimal colour: no fill, no conditional format) |
+| master_check | `[Red]"FAIL";[Red]"FAIL";"OK"` | PLUGIN (design 9.5): the master check, 0 shows OK, 1 shows FAIL in red; PMV12: a key of its own, equal to the 0.11.0 check format, so that a style's change to the check cells' format (bw's [Black]) leaves the master check as it was (MAXV12: the master check stays as it is) |
 | general | `General` | PLUGIN (Excel's default format); SYNTHESIS D9 (labels and notes) |
 
 Contract column types take these formats (design 6.8, land and build):
@@ -382,9 +441,9 @@ Contract column types take these formats (design 6.8, land and build):
 | Attribute | Value | Source |
 | --- | --- | --- |
 | meaning | a check result: 0 when the check passes, 1 when it fails | GUIDES L-38 (check L-38) |
-| font_color | `text` (000000) | PLUGIN (red only through the check number format, design 9.5) |
+| font_color | `check_text` (767676) | MAXV12 (check cells in light grey italics in every style); WEB/wcag-aa (767676, legible at Arial 8 and 9); PLUGIN (a failing check is red only through the check number format, design 9.5) |
 | bold | no | SURVEY E (99.1% of check formulas not bold; not re-checked) |
-| italic | no | PLUGIN |
+| italic | yes | MAXV12 (check cells in light grey italics in every style); WEB/excel-explanatory-text (Excel's Explanatory Text style is italic) |
 | fill | none | MAX (minimal colour); SYNTHESIS D8 (63.2% of check displays unfilled, SURVEY E) |
 | border | none | PLUGIN |
 | number_format | `check` (`[Red]"FAIL";[Red]"FAIL";"OK"`) | PLUGIN (design 9.5) |
@@ -398,9 +457,9 @@ Contract column types take these formats (design 6.8, land and build):
 | Attribute | Value | Source |
 | --- | --- | --- |
 | meaning | the Result cell of an alert row: 0 when the alert is not raised, 1 when it is raised | PLUGIN (v4, J-1) |
-| font_color | `text` (000000) | PLUGIN (red only through the check number format, design 9.5) |
+| font_color | `check_text` (767676) | MAXV12 (check cells in light grey italics in every style); WEB/wcag-aa (767676, legible at Arial 8 and 9); PLUGIN (a failing check is red only through the check number format, design 9.5) |
 | bold | no | SURVEY E (99.1% of check formulas not bold; not re-checked) |
-| italic | no | PLUGIN |
+| italic | yes | MAXV12 (check cells in light grey italics in every style); WEB/excel-explanatory-text (Excel's Explanatory Text style is italic) |
 | fill | none | MAX (minimal colour); SYNTHESIS D8 (63.2% of check displays unfilled, SURVEY E) |
 | border | none | PLUGIN |
 | number_format | `alert` (`[Red]"ALERT";[Red]"ALERT";"OK"`) | PLUGIN (v4, J-1): shows ALERT or OK, never FAIL |
@@ -419,7 +478,7 @@ Contract column types take these formats (design 6.8, land and build):
 | italic | no | PLUGIN |
 | fill | none | MAX (minimal colour) |
 | border | none | PLUGIN |
-| number_format | `check` (`[Red]"FAIL";[Red]"FAIL";"OK"`) | PLUGIN (design 9.5) |
+| number_format | `master_check` (`[Red]"FAIL";[Red]"FAIL";"OK"`) | PLUGIN (design 9.5); PMV12: its own format key since 0.12.0, the same format as before |
 | align | `center` | SYNTHESIS D8 (builder default) |
 | wrap | no | PLUGIN |
 | locked | yes | GUIDES L-60 (not re-checked) |
@@ -619,6 +678,7 @@ Each style is applied on top of the plugin dictionary, before `--use` and the pr
 - Aliases: `suit-and-tie`
 - What it is: the plugin's default look, unchanged: grey column and row headers, a pale yellow input fill, black text, a failing check in red
 - Source: MAXV11 (the name Maximus/Suit-and-tie); PM (exactly the present default look, the default when no style is named)
+- Note: v12: the values it keeps include the check cells in light grey italics (cell types check and alert, font check_text 767676) and the built-in total-fill colour colors.total_fill D9E1F2 (the preset blue), both values of the plugin dictionary.
 - Source key MAXV11: The owner's note of 2026-12-05 (not shipped with the plugin): the five style names with their aliases (Barebone/black-and-white/bw/BW, Maximus/Suit-and-tie, Candy, CFI, McKinsey) and the setting With merge / Without merge. It names the styles; it gives no values.
 - Source key PM: Drafts by the project manager of the v11 build (the builder's brief, section 3.1; not shipped with the plugin); not the owner's own values; listed for Max to decide.
 
@@ -627,17 +687,19 @@ It changes no value: it is the look of the tables above.
 #### bw
 
 - Aliases: `barebone`, `black-and-white`, `BW`
-- What it is: black and white: no fill anywhere, every font colour 000000; column headers bold with a thin black bottom rule; inputs marked by a thin black box; notes in italic black; a failing check shows FAIL or ALERT in bold black, with no [Red] in the number format
+- What it is: black and white: no fill anywhere (except the total fill when that layout option is on), every font colour 000000 except the check cells, which are light grey italics in every style (v12); column headers bold with a thin black bottom rule; inputs marked by a thin black box; notes in italic black; a failing check shows FAIL or ALERT in bold black ([Black] in the number format), with no [Red]
 - Source: MAXV11 (the name Barebone/black-and-white/bw/BW); PM (the draft values)
-- Note: Reduced: the check cells are bold whether they show OK or FAIL, because a conditional format (bold only on FAIL) would be a hidden rule the audit reports (S-CF).
+- Note: Reduced: the check cells are bold whether they show OK or FAIL, because a conditional format (bold only on FAIL) would be a hidden rule the audit reports (S-CF). v12: the check cells are grey italic (767676), so a passing check shows OK in grey bold italic, and the number formats carry [Black] so that FAIL and ALERT show in black (bold italic), not in the grey of the cell.
 - Source key MAXV11: The owner's note of 2026-12-05 (not shipped with the plugin): the five style names with their aliases (Barebone/black-and-white/bw/BW, Maximus/Suit-and-tie, Candy, CFI, McKinsey) and the setting With merge / Without merge. It names the styles; it gives no values.
 - Source key PM: Drafts by the project manager of the v11 build (the builder's brief, section 3.1; not shipped with the plugin); not the owner's own values; listed for Max to decide.
 
 | Value | Set to | Source |
 | --- | --- | --- |
 | colors.fail_text | 000000 | PM (bw: no red; a failing check is black) |
-| number_formats.check | `"FAIL";"FAIL";"OK"` | PM (bw: the check format without [Red]) |
-| number_formats.alert | `"ALERT";"ALERT";"OK"` | PM (bw: the alert format without [Red]) |
+| colors.total_fill | EDEDED | MAXV12 (a built-in total-fill colour in every style); PMV12: the preset grey (total_fill_grey), a grey with no hue, so the sheet still reads as black and white. An exception to 'no fill' that applies only when the total fill option is on (it is off by default). EDEDED is faint on some laser printers; D9D9D9 (black text 14.88 to 1) is the clearer alternative for print, for the owner to decide |
+| number_formats.check | `[Black]"FAIL";[Black]"FAIL";"OK"` | PM (bw: the check format without [Red]); PMV12: [Black] so that FAIL shows in black, not in the grey of the check cell (MAXV12: a failing check stays visible, in bold black in bw) |
+| number_formats.alert | `[Black]"ALERT";[Black]"ALERT";"OK"` | PM (bw: the alert format without [Red]); PMV12: [Black] so that ALERT shows in black, not in the grey of the check cell (MAXV12) |
+| number_formats.master_check | `"FAIL";"FAIL";"OK"` | PM (bw: the master check format without [Red], as in 0.11.0); PMV12: kept apart from the check cells' [Black] format so that the master check's stored format is unchanged |
 | input.fill | none | PM (bw: no fill) |
 | input.border | left thin 000000, right thin 000000, top thin 000000, bottom thin 000000 | PM (bw: inputs marked by a thin black box border) |
 | col_header.fill | none | PM (bw: no fill) |
@@ -666,6 +728,7 @@ It changes no value: it is the look of the tables above.
 | colors.candy_green | 008000 | MAXPHOTO; PM: an estimate from two samples of thin text; changed from 00B050 to 008000 because 00B050 has a contrast of 2.87 to 1 on white, too low for small text, and the lightness of the photo samples fits a darker green |
 | colors.candy_navy | 1F3864 | MAXPHOTO; PM: an estimate from six samples of the band in five photos |
 | colors.candy_band_text | FFFFFF | MAXPHOTO: white text on the band |
+| colors.total_fill | EDEDED | MAXV12 (a built-in total-fill colour in every style); PMV12: the preset grey (total_fill_grey). candy uses blue 4472C4 (input font), yellow FFFFCC (input fill), green 008000 (links) and navy 1F3864 (bands): blue would echo the input font, green the link font, sand or rose would sit near the warm input yellow. Grey is 26.3 dE from candy_input_fill and at least 66 dE from the blue and the navy; candy headers have no fill, so a grey total merges with nothing |
 | input.font_color | `candy_blue` (4472C4) | MAXPHOTO: the workbook's legend, "Assumption" |
 | input.fill | `candy_input_fill` (FFFFCC) | MAXPHOTO: the workbook's legend, "Assumption" |
 | input.border | left thin 808080, right thin 808080, top thin 808080, bottom thin 808080 | MAXPHOTO: each assumption cell is boxed (a thin box, the same shape as the boxed input of bw) |
@@ -695,6 +758,7 @@ It changes no value: it is the look of the tables above.
 | --- | --- | --- |
 | colors.cfi_input_blue | 3271D2 | CFIWB, measured: 3271D2 is the font colour of 69.4% of 26,946 typed numeric constants in the library and the most common in 186 of 244 workbooks (course: 90.8%, 17 of 21 workbooks). |
 | colors.cfi_title_fill | D9E5F7 | CFIWB, measured: D9E5F7 fills 44.9% of title cells (the most common in 97 workbooks); BDD1F1 fills 24.4% (the most common in 100 workbooks). PM decision for D9E5F7 by the share of cells; BDD1F1 is the other candidate. |
+| colors.total_fill | EDEDED | MAXV12 (a built-in total-fill colour in every style); PMV12: the preset grey (total_fill_grey). The preset blue D9E1F2 is only 1.8 dE from cfi_title_fill D9E5F7 (a clash); grey is 10.6 dE from it and neutral next to the blue input font 3271D2. Alternative: green E2EFDA (20.4 dE), but not with --use links_green |
 | input.font_color | `cfi_input_blue` (3271D2) | CFIWB, measured: 69.4% of 26,946 typed numeric constants, the most common in 186 of 244 workbooks; CFIGUIDE p. 83, published: 'we recommend blue font for inputs and black font for formulas or links'. |
 | input.fill | none | CFIWB, measured: no fill on 97.4% of typed numeric constants; no fill is the most common in 231 of 244 workbooks. |
 | col_header.fill | none | CFIWB, measured: no fill on 93.4% of 6,653 column-header cells; no fill is the most common in 164 of 183 workbooks; the base grey D9D9D9 was not found. |
@@ -723,6 +787,7 @@ It changes no value: it is the look of the tables above.
 | --- | --- | --- |
 | colors.mck_link_fill | DDEBF7 | PM decision, for Max to confirm; a measured McKinsey workbook would replace it. MCKGUIDE, published: 'yellow for inputs, blue for links, and white for calculations'; no shade is given and the guide does not say fill or font. Read as a fill by the parallel with 'highlighted in yellow'; the shade is the plugin's choice. |
 | colors.note_text | 656565 | MCKEXH, measured: footnotes in grey 656565, 7.7% of the characters on the 226 pages that hold an exhibit, body text on those pages included, the second text colour in 7 of 14 reports. |
+| colors.total_fill | EDEDED | MAXV12 (a built-in total-fill colour in every style); PMV12: the preset grey (total_fill_grey). mckinsey already uses yellow (input FFF2CC) and light blue (link fill DDEBF7): blue would be 4.5 dE from the link fill and read as 'link'. Grey is 7.9 dE from the link fill and 20.1 dE from the input fill, and suits the grey-and-black text (notes 656565). Alternative: green E2EFDA (17.1 dE from the link fill) |
 | link.fill | `mck_link_fill` (DDEBF7) | MCKGUIDE, published: 'blue for links' (the guide's links cover links on the same sheet and to other sheets); PM decision: a fill in mck_link_fill, for Max to confirm. |
 | import.fill | `mck_link_fill` (DDEBF7) | MCKGUIDE, published: 'blue for links' (the guide's links cover links on the same sheet and to other sheets); PM decision: a fill in mck_link_fill, for Max to confirm. |
 | col_header.fill | none | MCKEXH, measured in one table exhibit only (weak): no header fill drawn. PM decision between no fill and the base grey. |
@@ -743,6 +808,7 @@ It changes no value: it is the look of the tables above.
 | Value | Set to | Source |
 | --- | --- | --- |
 | colors.c365_navy | 002060 | C365WB, measured: 002060, the navy of titles, headers, rules or bands, appears in 5 of the 6 models (a count of the models in which it is present, not of those in which it is the most common colour). |
+| colors.total_fill | D9E1F2 | MAXV12 (a built-in total-fill colour in every style); PMV12: the preset blue (total_fill_blue), a light tint of the navy family of the titles, headings and header rules (c365_navy 002060, 82.9 dE away). 365career has no other fill; its blue input font 0000FF is on unfilled cells, so a black total on pale blue reads differently from an input |
 | title.font_color | `c365_navy` (002060) | C365WB, measured: 002060 on 78.7% of title cells, the most common in 4 of 5 models; group b: 51 of 54 families. C365PUB, published: 'dark blue' (002060 is Excel's standard Dark Blue). |
 | input.fill | none | C365WB, measured: typed numbers with a white fill or none, the most common in 4 of 5 models; group b: 125 of 133 families. |
 | input.font_color | `input_blue` (0000FF) | PM decision, for Max to confirm. C365WB: most models do not mark inputs (black in 4 of 5; in group b, 0000FF appears in 0 cells, and the only other blue is 2E75B6, 2 cells in 1 family). Only the LBO model does, through its named cell style 'Hard input' (font 0000FF). The plugin needs inputs to be visible, so the style takes the course's one explicit input mark. |

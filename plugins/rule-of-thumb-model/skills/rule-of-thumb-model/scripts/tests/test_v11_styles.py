@@ -170,18 +170,25 @@ def test_every_style_builds_and_passes_the_strict_audit(name: str, merge: bool, 
 # ----------------------------------------------------------------------------- point 4: bw has no colour
 
 def test_bw_has_no_fill_and_no_font_colour_but_black(tmp_path: Path) -> None:
+    """v12 (0.12.0, the owner 2026-12-10): the one exception is the check cells (cell types check and alert), light grey
+    italic 767676 in every style; their FAIL and ALERT show in black through [Black] in bw's number formats."""
     import openpyxl
+    from lib import manifest as mmod
     dest = _copy_example(tmp_path)
     assert _build(dest, "--style", "barebone").returncode == 0
     wb = openpyxl.load_workbook(dest / "model.xlsx")
+    man = _manifest(dest)
     bad = []
     for ws in wb.worksheets:
+        ranges = mmod.cell_type_ranges(man, ws.title)
         for row in ws.iter_rows():
             for c in row:
                 if c.fill is not None and c.fill.fill_type not in (None, "none"):
                     bad.append(f"{ws.title}!{c.coordinate} fill {c.fill.fgColor.rgb}")
                 color = c.font.color
-                if color is not None and color.rgb not in (None, "FF000000", "000000"):
+                grey_check = (mmod.cell_type_at(ranges, c.row, c.column) in ("check", "alert")
+                              and color is not None and str(color.rgb)[-6:] == "767676" and c.font.i)
+                if color is not None and color.rgb not in (None, "FF000000", "000000") and not grey_check:
                     bad.append(f"{ws.title}!{c.coordinate} font {color.rgb}")
                 if "[Red]" in str(c.number_format):
                     bad.append(f"{ws.title}!{c.coordinate} number format {c.number_format}")

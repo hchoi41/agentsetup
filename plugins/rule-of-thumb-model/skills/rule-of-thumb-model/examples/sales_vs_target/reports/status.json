@@ -12,19 +12,19 @@
    },
    "build": {
     "exit_code": 0,
-    "sha256": "99b765df2b9204e11c38430dc31ec224cfadeda273f32374e06731be00fc3980",
+    "sha256": "9c443b3ee43214a0c6ba40817985a6ef8dc58baeb12287206c61d44315a95eb5",
     "errors": 0,
     "warnings": 0,
     "strict": true,
     "spec_sha256": "45efef5bbb0c26585e4e10e36684aa6a479ec727c2b3f4d737567daf7c73e16b",
-    "at": "2026-11-26T14:51:49+09:00"
+    "at": "2026-12-11T02:20:55+09:00"
    },
    "check": {
-    "at": "2026-11-26T14:51:51+09:00",
+    "at": "2026-12-11T02:20:55+09:00",
     "exit_code": 0,
     "strict": true,
-    "input_sha256": "99b765df2b9204e11c38430dc31ec224cfadeda273f32374e06731be00fc3980",
-    "output_sha256": "b3d258f46477b86ed91a3c4dc95219b37c859808b3a465da11c542116d80d01f",
+    "input_sha256": "9c443b3ee43214a0c6ba40817985a6ef8dc58baeb12287206c61d44315a95eb5",
+    "output_sha256": "e836c55aaa882ff67123bd1cee6054f3bab113d47f80c3ac4ac8490537698664",
     "recalculated": true,
     "refreshed": false,
     "checks": 26,
@@ -34,12 +34,22 @@
     "master": 0,
     "errors": 0,
     "warnings": 0,
-    "line": "checks: 26 of 26 hold; alerts: 0 of 1 show a value"
+    "line": "checks: 26 of 26 hold; alerts: 0 of 1 show a value",
+    "inputs": {
+     "sales": {
+      "raw_sha256": "641a5ebbb49a657440f2f6d0696a3adf12e971863ec4095227d09d90ae0545dd",
+      "contract_sha256": "8498b10038384772cc814369b50538a6fda636bd0ebdadac63e5b4958d846e12"
+     },
+     "target": {
+      "raw_sha256": "59492e6ba9b71058a677b8424a92f348f51bd14db1ee8eac41f530592e09acfe",
+      "contract_sha256": "20d21eb3ac6f06197c90dff9a243f0e5211b11beec73b5761ce302c914c20b0d"
+     }
+    }
    },
    "render": {
-    "at": "2026-11-26T14:51:59+09:00",
+    "at": "2026-12-11T02:21:03+09:00",
     "exit_code": 0,
-    "sha256": "b3d258f46477b86ed91a3c4dc95219b37c859808b3a465da11c542116d80d01f",
+    "sha256": "e836c55aaa882ff67123bd1cee6054f3bab113d47f80c3ac4ac8490537698664",
     "files": [
      "reports/render/cover.png",
      "reports/render/inputs.png",
@@ -54,13 +64,23 @@
     ]
    },
    "audit": {
-    "at": "2026-11-26T14:51:57+09:00",
+    "at": "2026-12-11T02:21:02+09:00",
     "exit_code": 0,
     "strict": true,
-    "sha256": "b3d258f46477b86ed91a3c4dc95219b37c859808b3a465da11c542116d80d01f",
+    "sha256": "e836c55aaa882ff67123bd1cee6054f3bab113d47f80c3ac4ac8490537698664",
     "errors": 0,
     "warnings": 0,
-    "info": 0
+    "info": 0,
+    "inputs": {
+     "sales": {
+      "raw_sha256": "641a5ebbb49a657440f2f6d0696a3adf12e971863ec4095227d09d90ae0545dd",
+      "contract_sha256": "8498b10038384772cc814369b50538a6fda636bd0ebdadac63e5b4958d846e12"
+     },
+     "target": {
+      "raw_sha256": "59492e6ba9b71058a677b8424a92f348f51bd14db1ee8eac41f530592e09acfe",
+      "contract_sha256": "20d21eb3ac6f06197c90dff9a243f0e5211b11beec73b5761ce302c914c20b0d"
+     }
+    }
    }
   }
  }

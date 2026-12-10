@@ -1,10 +1,10 @@
 {
  "rotm_report": 1,
  "tool": "rule-of-thumb-model",
- "version": "0.1.0",
+ "version": "0.12.0",
  "command": "check",
  "target": "model.xlsx",
- "at": "2026-11-26T03:53:39+09:00",
+ "at": "2026-12-11T02:22:12+09:00",
  "strict": true,
  "exit_code": 0,
  "status": "pass",
@@ -15,7 +15,7 @@
  },
  "findings": [],
  "notes": [
-  "recalculated in Excel 16.0 and saved; Excel PID 44764 closed",
+  "recalculated in Excel 16.0 and saved; Excel PID 24956 closed",
   "raw_sales: 250 data rows, unchanged since landing (digest equals the manifest)",
   "check sales_rows OK (checks!I5): Rows of raw_sales lie within the contract's range; actual 250, range 1 to 200,000",
   "check sales_total_qty OK (checks!I6): Sum of raw_sales qty equals the contract's control total; actual 2,607, expected 2,607, tolerance 0",
@@ -41,9 +41,9 @@
  "data": {
   "recalculated": true,
   "refreshed": false,
-  "input_sha256": "643a11ef23bf7f44f7acef227005a279a50eeabe780946aa9e2a7f7c07679a7a",
-  "output_sha256": "4e5c229013726476f3b1baf7310aa59ddf0357d62cdccd96a912f28e9554dc7f",
-  "excel_pid": 44764,
+  "input_sha256": "c5ee0d5bedd76047d0d37a77499c08e310cfacbe29515a8b8b624de090930099",
+  "output_sha256": "a4c07ce2c5b2e37430064cb704a50957e32f224a4c5340866b39341a0ba348c5",
+  "excel_pid": 24956,
   "checks": [
    {
     "id": "sales_rows",

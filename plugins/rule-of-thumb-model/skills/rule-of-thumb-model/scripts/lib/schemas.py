@@ -849,7 +849,17 @@ SETTINGS = Obj({}, {
 }, desc="the settings", what="settings")
 
 # v11: the layout option merge_headings (Max's "Setting": "With merge" true, "Without merge" false, the default)
-LAYOUT = Obj({}, {"merge_headings": Bool()}, desc='the layout options, {"merge_headings": true} or {"merge_headings": false},', what='layout, for example {"merge_headings": true},')
+# v12: the layout option total_fill (the owner, 2026-12-10: a fill on the cells of totals, for the total row, the total
+# column or both; "off", the default) and total_fill_color (a preset name of the dictionary's total_fill_presets;
+# without it the built-in colour of the look in force, colors.total_fill). A preset name is checked against the
+# dictionary by lib.spec.
+TOTAL_FILL_MODES = ("off", "row", "col", "both")
+TOTAL_FILL_PRESET = Str(pattern=r"^[a-z][a-z0-9_]*$", desc="a total-fill preset name",
+                        hint="a preset of the dictionary's total_fill_presets, e.g. blue")
+LAYOUT = Obj({}, {"merge_headings": Bool(), "total_fill": Enum(TOTAL_FILL_MODES),
+                  "total_fill_color": Nullable(TOTAL_FILL_PRESET)},
+             desc='the layout options, for example {"merge_headings": true, "total_fill": "both"},',
+             what='layout, for example {"merge_headings": true},')
 
 SPEC = Obj(
     {"rotm_spec": Const(1, hint="write 1 (the specification format version)"), "name": MODEL_NAME,
@@ -940,6 +950,13 @@ def _dictionary_rules(obj: dict, path: str, errs: list[SchemaError]) -> None:
         if leaf["value"] not in formats:
             errs.append(SchemaError(f"contract_type_formats.{t}.value", f"'{leaf['value']}' is not a key of "
                                     "number_formats", "use a key of number_formats"))
+    for name, leaf in (obj.get("total_fill_presets") or {}).items():
+        key = leaf.get("value") if isinstance(leaf, dict) else None
+        if isinstance(key, str) and key not in colors:
+            near = nearest(key, colors)
+            errs.append(SchemaError(f"total_fill_presets.{name}.value", f"colour key '{key}' is not in 'colors'"
+                                    + (f"; did you mean '{near}'?" if near else ""),
+                                    "use a key of 'colors' or add the colour there"))
     for name, ov in obj.get("named_overrides", {}).items():
         sub: list[SchemaError] = []
         DICTIONARY_PARTIAL.check(ov["set"], f"named_overrides.{name}.set", sub)
@@ -952,7 +969,7 @@ def _dictionary_rules(obj: dict, path: str, errs: list[SchemaError]) -> None:
 # cell type only font colour, bold, italic, fill and border. The sources a style cites beyond the dictionary's own
 # are listed in the style's "sources" (added to the merged dictionary's sources when the style is applied).
 STYLE_PARTS = ("colors", "number_formats", "cell_types")
-STYLE_NUMBER_FORMATS = ("check", "alert")
+STYLE_NUMBER_FORMATS = ("check", "alert", "master_check")   # v12 fix r1: master_check has its own key
 STYLE_CELL_ATTRIBUTES = ("font_color", "bold", "italic", "fill", "border")
 STYLE_NAME_RE = r"^[a-z0-9][a-z0-9_]*$"   # v11b: the first character may be a digit ('365career')
 
@@ -1006,7 +1023,10 @@ DICTIONARY = Obj(
      **_DICT_BODY},
     {"name": TEXT, "version": TEXT, "note": TEXT,
      "named_overrides": MapOf(NAMED_OVERRIDE, key_pattern=r"^[a-z][a-z0-9_]*$", desc="the named overrides"),
-     "styles": MapOf(STYLE, key_pattern=STYLE_NAME_RE, desc="the styles (v11)")},
+     "styles": MapOf(STYLE, key_pattern=STYLE_NAME_RE, desc="the styles (v11)"),
+     # v12: preset name -> a colour key (the five presettable total-fill colours, the owner 2026-12-10)
+     "total_fill_presets": MapOf(Leaf(Str(pattern=r"^[A-Za-z][A-Za-z0-9_]*$", desc="a colour key")),
+                                 key_pattern=r"^[a-z][a-z0-9_]*$", desc="the total-fill presets (v12)")},
     rules=[_dictionary_rules], desc="a style dictionary", what="the style dictionary")
 
 DICTIONARY_PARTIAL = Obj({}, {k: n.partial() for k, n in _DICT_BODY.items()}
@@ -1064,7 +1084,9 @@ MANIFEST = Obj(
      # v11: the canonical name of the style build applied (absent when none was named), and the layout option
      # with every merged range build wrote ({"merge_headings": bool, "merged": {sheet: [range, ...]}})
      "style": Str(pattern=STYLE_NAME_RE, desc="a style name"),
-     "layout": Obj({}, {"merge_headings": Bool(), "merged": MapOf(Arr(RANGE), desc="sheet -> merged ranges")},
+     # v12: and the total fill ({"total_fill": "off"|"row"|"col"|"both", "total_fill_color": preset or null})
+     "layout": Obj({}, {"merge_headings": Bool(), "merged": MapOf(Arr(RANGE), desc="sheet -> merged ranges"),
+                        "total_fill": Enum(TOTAL_FILL_MODES), "total_fill_color": Nullable(TOTAL_FILL_PRESET)},
                    extra=AnyValue(), desc="the layout option", what="layout"),
      "settings": Obj({}, {}, extra=AnyValue(), desc="the settings"),
      "inputs": MapOf(REF, desc="input id -> cell"), "cells": MapOf(REF, desc="key output id -> cell"),

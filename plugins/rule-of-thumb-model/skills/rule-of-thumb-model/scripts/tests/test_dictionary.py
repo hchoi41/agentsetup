@@ -86,7 +86,9 @@ def test_unknown_names_are_refused_with_a_suggestion(d: dictionary.Dictionary) -
 
 def test_minimal_colour_palette(d: dictionary.Dictionary) -> None:
     pal = d.palette()
-    assert {"000000", "D9D9D9", "F2F2F2", "FFF2CC", "595959", "808080", "FF0000"} == pal
+    # v12 (0.12.0, the owner 2026-12-10): 767676, the light grey of the check cells (check_text), joins the palette; the
+    # total fill is a layout option, not a cell type's colour, so its colours are not in it
+    assert {"000000", "D9D9D9", "F2F2F2", "FFF2CC", "595959", "808080", "FF0000", "767676"} == pal
     assert "0000FF" not in pal
 
 

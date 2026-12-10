@@ -44,6 +44,19 @@ command too. Then `<SKILL_DIR>/references/model-spec-format.md` (every key, plac
      in the manifest as `merge_headings` false; with neither option the specification decides, and without it
      nothing is merged. The manifest
      lists every merged range, and the audit accepts exactly those.
+   - Total fill (v12): `--total-fill row|col|both` (or `"layout": {"total_fill": "both"}` in the specification)
+     fills the cells of totals in a mild colour. row: the total row at the bottom of each block; col: the total
+     column at the right (with the grand total); both: both. Only the total row and total column of grid and
+     measures blocks are filled. `--no-total-fill` (or `--total-fill off`) fills nothing, also when
+     the specification sets it; with neither option the specification decides, and without it totals get no fill.
+     `--total-fill-color grey|blue|green|sand|rose` names a preset; without it the style's built-in colour is used
+     (maximus and 365career blue D9E1F2; bw, candy, cfi and mckinsey grey EDEDED). The colour applies only when
+     the mode is row, col or both; named alone, with the mode off, it fills nothing and is only recorded. A later
+     `theme --total-fill MODE` on that workbook uses the recorded preset; a later build uses it only when the
+     specification's `layout.total_fill_color` or the `--total-fill-color` flag names it. The manifest records both, and
+     theme and audit read them (`references/style-dictionary.md` section 3b).
+   - Check cells (v12): the Result cells of checks and alerts are light grey italics (767676) in every style; a
+     failing check still shows FAIL in red (in `bw`: bold black). The master check keeps its look: bold, not grey, FAIL in red (in `bw`: bold black).
    - Build writes no defined names for any product and names each raw table `tbl_raw_<t>`. For `sheets` and `both`,
      use explicit addresses because Google Sheets cannot trace precedents and dependents through named ranges. Keep names reported as info.
      An `excel` model may keep named ranges.

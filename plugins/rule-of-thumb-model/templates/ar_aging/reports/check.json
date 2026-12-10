@@ -1,10 +1,10 @@
 {
  "rotm_report": 1,
  "tool": "rule-of-thumb-model",
- "version": "0.1.0",
+ "version": "0.12.0",
  "command": "check",
  "target": "model.xlsx",
- "at": "2026-11-26T09:16:32+09:00",
+ "at": "2026-12-11T02:21:31+09:00",
  "strict": true,
  "exit_code": 0,
  "status": "pass",
@@ -15,7 +15,7 @@
  },
  "findings": [],
  "notes": [
-  "recalculated in Excel 16.0 and saved; Excel PID 56460 closed",
+  "recalculated in Excel 16.0 and saved; Excel PID 33644 closed",
   "raw_open_items: 240 data rows, unchanged since landing (digest equals the manifest)",
   "check open_items_rows OK (checks!I5): Rows of raw_open_items lie within the contract's range; actual 240, range 1 to 100,000",
   "check open_items_total_open_amount OK (checks!I6): Sum of raw_open_items open_amount equals the contract's control total; actual 351,130,000, expected 351,130,000, tolerance 0",
@@ -40,9 +40,9 @@
  "data": {
   "recalculated": true,
   "refreshed": false,
-  "input_sha256": "d6aca9204f7f9c955b6d24df9e455e0ba2ba7cd3794e39d4c8c912d669563334",
-  "output_sha256": "a03dbc2cac5cf121615f80f5e3a0c4b0d32b9138e7753ed70cc28c79807a128e",
-  "excel_pid": 56460,
+  "input_sha256": "2709a372b18423271262f512ca152cc8cd2ff6b6a01e1d8d4a9710ed6a045743",
+  "output_sha256": "675dbcde71f4c2d1b467ff83c178474d83b9c562419205ba51dceb5372c86942",
+  "excel_pid": 33644,
   "checks": [
    {
     "id": "open_items_rows",

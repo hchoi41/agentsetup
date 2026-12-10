@@ -20,6 +20,11 @@ overrides of `use`, then the override file. A style changes colours, fills, bord
 check and alert number formats (how inputs, links and failing checks are marked); never the font or the sizes
 (schemas: _style_rules). The canonical hash `sha256` covers the look and leaves the catalogue of styles out, so
 the plugin dictionary alone hashes as it did in 0.10.2.
+
+v12 (0.12.0): the check cells (check, alert) are light grey italics in every style (colors.check_text); the total
+fill (a layout option, lib.styles.total_fill_cells) takes its colour from a preset of `total_fill_presets` when one
+is named, else from colors.total_fill, which every style sets (maximus keeps the plugin dictionary's value). These
+values change the plugin dictionary's hash (look_hash) from that of 0.11.0, on purpose.
 """
 from __future__ import annotations
 
@@ -32,6 +37,7 @@ from typing import Any, Sequence
 OVERRIDE_FILE = "style_overrides.json"
 DICTIONARY_FILE = "style_dictionary.json"
 FAIL_COLOR_KEY = "fail_text"            # the [Red] of the check number format (design 9.5)
+TOTAL_FILL_COLOR_KEY = "total_fill"     # v12: the built-in total-fill colour of the look in force
 
 
 def default_path() -> Path:
@@ -194,6 +200,27 @@ class Dictionary:
             out.add(self.color(FAIL_COLOR_KEY))
         return out
 
+    def total_fill_presets(self) -> dict[str, str]:
+        """v12: preset name -> colour key of the total fill (the dictionary's total_fill_presets), in file order."""
+        return {name: str(leaf["value"]) for name, leaf in (self.data.get("total_fill_presets") or {}).items()
+                if _is_leaf(leaf)}
+
+    def total_fill_hex(self, preset: str | None = None, origin: str = "--total-fill-color") -> str:
+        """v12: the hex of the total fill: the colour of preset `preset` when one is named, else the built-in colour
+        of the look in force (colors.total_fill: the plugin dictionary's value, or the style's own). An unknown
+        preset is refused with the nearest name."""
+        from . import common, schemas
+        if preset is None or not str(preset).strip():
+            return self.color(TOTAL_FILL_COLOR_KEY)
+        presets = self.total_fill_presets()
+        key = str(preset).strip().casefold()
+        if key not in presets:
+            near = schemas.nearest(key, presets)
+            raise common.Refusal(f"{origin}: total-fill colour '{preset}' is not a preset of the dictionary"
+                                 + (f"; did you mean '{near}'?" if near else ""),
+                                 fix=("use one of: " + ", ".join(presets)) if presets else "leave it out")
+        return self.color(presets[key])
+
     def named_overrides(self) -> list[str]:
         return list(self.data.get("named_overrides", {}))
 
@@ -224,6 +251,16 @@ def merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _layer(layer_set: dict[str, Any]) -> dict[str, Any]:
+    """v12 fix r2 (F1b): a layer applied after the plugin dictionary (a style's set, a named override's set, an
+    override file's set) that sets number_formats.check and not number_formats.master_check also sets the master
+    check's format to the same leaf, as in 0.11.0, where the master check took its format from the key 'check'."""
+    nf = (layer_set or {}).get("number_formats")
+    if not isinstance(nf, dict) or "check" not in nf or "master_check" in nf:
+        return layer_set
+    return {**layer_set, "number_formats": {**nf, "master_check": copy.deepcopy(nf["check"])}}
+
+
 def _apply_named(data: dict[str, Any], name: str, origin: str) -> dict[str, Any]:
     from . import common, schemas
     named = data.get("named_overrides", {})
@@ -232,7 +269,7 @@ def _apply_named(data: dict[str, Any], name: str, origin: str) -> dict[str, Any]
         raise common.Refusal(f"{origin}: named override '{name}' is not in the dictionary"
                              + (f"; did you mean '{near}'?" if near else ""),
                              fix=("use one of: " + ", ".join(named)) if named else "remove it")
-    return merge(data, named[name]["set"])
+    return merge(data, _layer(named[name]["set"]))
 
 
 def style_aliases(data: dict[str, Any]) -> dict[str, str]:
@@ -296,7 +333,7 @@ def load_dictionary(override: str | Path | None = None, *, use: Sequence[str] = 
     if style is not None and str(style).strip():
         style_name = resolve_style(data, str(style))
         st = data["styles"][style_name]
-        data = merge(data, st["set"])
+        data = merge(data, _layer(st["set"]))
         cited = _cited_keys(st["set"], set(st.get("sources") or {}))
         if cited:
             # the style's own sources that its values cite (none for maximus, whose set is empty, so the merged
@@ -313,7 +350,7 @@ def load_dictionary(override: str | Path | None = None, *, use: Sequence[str] = 
             data = _apply_named(data, name, f"{op.name} use")
             applied.append(name)
         if ov.get("set"):
-            data = merge(data, ov["set"])
+            data = merge(data, _layer(ov["set"]))
             applied.append(op.name)
     if applied or style_name:
         errs = schemas.validate(data, "dictionary")

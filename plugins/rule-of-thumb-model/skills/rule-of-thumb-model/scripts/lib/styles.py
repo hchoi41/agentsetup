@@ -562,6 +562,115 @@ def sheet_band_cells(ws: Any, types: dict[tuple[int, int], str], merged: Sequenc
     return band_cells(types, merged, label_col, reach)
 
 
+# ----------------------------------------------------------------------------- v12: the total fill (layout option)
+
+TOTAL_FILL_MODES = ("off", "row", "col", "both")
+
+
+@dataclass(frozen=True)
+class TotalBlock:
+    """v12: what the total fill needs of one block of a block sheet (the coordinates build lays out and the manifest
+    records): the value rows and columns of its body, its total row (None without one) and its total column (None
+    without one)."""
+    first_row: int
+    last_row: int
+    first_col: int
+    last_col: int
+    total_row: int | None
+    total_col: int | None
+
+
+def total_fill_cells(blocks: Sequence[TotalBlock], types: dict[tuple[int, int], str],
+                     mode: str | None) -> list[tuple[int, int]]:
+    """v12 (the owner, 2026-12-10): the cells of one sheet that the total fill colours, as (row, col), in row order.
+    `types`: (row, col) -> cell type of every coordinate build typed (the manifest's cell types, expanded).
+    - row (and both): the cells of type total on each block's total row (the row of totals across the value
+      columns, the grand total included), from the first value column to the total column or the last value column.
+    - col (and both): the cells of each block's total column (the column of row totals at the right, written as
+      calc cells), from the first to the last body row, and the grand total where the total row crosses it.
+    Only typed cells are filled: a label ("Total"), a unit, a column header and an empty cell (a measure without a
+    total) keep their own look. Mode off or None: []."""
+    if mode not in ("row", "col", "both"):
+        return []
+    out: set[tuple[int, int]] = set()
+    for b in blocks:
+        if mode in ("row", "both") and b.total_row:
+            for c in range(b.first_col, (b.total_col or b.last_col) + 1):
+                if types.get((b.total_row, c)) == "total":
+                    out.add((b.total_row, c))
+        if mode in ("col", "both") and b.total_col:
+            rows = list(range(b.first_row, b.last_row + 1)) + ([b.total_row] if b.total_row else [])
+            for r in rows:
+                if types.get((r, b.total_col)) is not None:
+                    out.add((r, b.total_col))
+    return sorted(out)
+
+
+def manifest_total_blocks(entry: dict[str, Any] | None) -> list[TotalBlock]:
+    """v12: the TotalBlock of each block a manifest sheet entry lists (calc and output sheets: body, total_row,
+    total_col); entries that cannot be read are left out."""
+    from . import common
+    out: list[TotalBlock] = []
+    for be in (entry or {}).get("blocks") or []:
+        if not isinstance(be, dict) or not isinstance(be.get("body"), str):
+            continue
+        try:
+            c1, r1, c2, r2 = common.range_bounds(be["body"])
+            tc = common.col_index(str(be["total_col"])) if be.get("total_col") else None
+        except (common.RotmError, ValueError, TypeError, KeyError):
+            continue
+        tr = be.get("total_row") if isinstance(be.get("total_row"), int) and not isinstance(be.get("total_row"),
+                                                                                           bool) else None
+        out.append(TotalBlock(r1, r2, c1, c2, tr, tc))
+    return out
+
+
+def layout_total_fill(manifest: dict[str, Any] | None) -> tuple[str, str | None]:
+    """v12: (mode, preset) the manifest's layout records; ("off", None) when it records none (a build without the
+    option, or before v12)."""
+    layout = (manifest or {}).get("layout") if isinstance(manifest, dict) else None
+    if not isinstance(layout, dict):
+        return "off", None
+    mode = layout.get("total_fill")
+    preset = layout.get("total_fill_color")
+    return (mode if mode in TOTAL_FILL_MODES else "off"), (preset if isinstance(preset, str) and preset else None)
+
+
+def manifest_total_fill(manifest: dict[str, Any] | None, dictionary: Any, *, mode: str | None = None,
+                        preset: str | None = None) -> dict[str, dict[tuple[int, int], str]]:
+    """v12: sheet -> {(row, col): hex} of the total fill of a built workbook, the one rule build, theme and audit
+    use (total_fill_cells on the manifest's blocks and cell types). `mode` and `preset` default to what the
+    manifest's layout records; the colour is dictionary.total_fill_hex(preset). {} without a manifest or with mode
+    off."""
+    from . import manifest as mmod
+    if not manifest:
+        return {}
+    rec_mode, rec_preset = layout_total_fill(manifest)
+    mode = rec_mode if mode is None else mode
+    preset = rec_preset if preset is None else preset
+    if mode not in ("row", "col", "both"):
+        return {}
+    hexv = dictionary.total_fill_hex(preset, origin="layout.total_fill_color")
+    out: dict[str, dict[tuple[int, int], str]] = {}
+    for entry in manifest.get("sheets", []) or []:
+        if not isinstance(entry, dict) or entry.get("type") not in ("calc", "output"):
+            continue
+        name = str(entry.get("name"))
+        blocks = manifest_total_blocks(entry)
+        if not blocks:
+            continue
+        types = expand_type_ranges(mmod.cell_type_ranges(manifest, name))
+        cells = total_fill_cells(blocks, types, mode)
+        if cells:
+            out[name] = {rc: hexv for rc in cells}
+    return out
+
+
+def with_fill(expected: dict[str, Any], fill: str | None) -> dict[str, Any]:
+    """v12: an expected look (expected_style) with another fill (the total fill on a cell it colours)."""
+    return {**expected, "fill": fill}
+
+
 def expand_type_ranges(ranges: Sequence[tuple[int, int, int, int, str]]) -> dict[tuple[int, int], str]:
     """(c1, r1, c2, r2, type) ranges (manifest.cell_type_ranges) -> (row, col) -> type; later ranges win."""
     out: dict[tuple[int, int], str] = {}
@@ -616,6 +725,45 @@ def named_style_differences(wb: Any, dictionary: Any) -> dict[str, Any]:
         want = _named_style(dictionary, ctype, base)
         if named_style_signature(ns) != named_style_signature(want):
             out[ns.name] = want
+    return out
+
+
+def _alignment_extras(al: Any) -> tuple[Any, ...]:
+    """v12 QA (Q2): the alignment attributes named_style_signature does not compare, with their defaults folded
+    (None, 0 and False are the same), so that a style read from a file and a fresh one compare equal."""
+    if al is None:
+        return (None, 0, 0, False, 0, False)
+    return (al.vertical or None, int(al.textRotation or 0), int(al.indent or 0), bool(al.shrinkToFit),
+            int(al.readingOrder or 0), bool(al.justifyLastLine))
+
+
+# v12 fix r1 (F5): the cell types whose named style 0.12.0 changed (R1: grey italic check cells)
+V11_MIGRATED_TYPES = ("check", "alert")
+
+
+def migratable_v11_named_styles(wb: Any, dictionary: Any, names: Sequence[str]) -> list[str]:
+    """v12 fix r1 (F5): of the named styles `names` that differ from a fresh build, those that are
+    'rotm check' or 'rotm alert' and equal the definition 0.11.0 gave them: the fresh definition with the font
+    colour 'text' and not italic (they differ from it only in font colour and italic). A definition changed in
+    any other way is not listed."""
+    base = int(dictionary.sizes["spaced"])
+    text = dictionary.color("text")
+    out: list[str] = []
+    by_name = {ns.name: ns for ns in wb._named_styles}
+    for ctype in V11_MIGRATED_TYPES:
+        name = named_style_name(ctype)
+        if name not in names or name not in by_name or ctype not in dictionary.cell_types():
+            continue
+        old = _named_style(dictionary, ctype, base)
+        exp = {**expected_style(dictionary, ctype, sheet_size=base), "font_color": text, "italic": False}
+        old.font = _font_obj(exp)
+        f = by_name[name].font
+        if f is not None and (f.u or f.strike or f.vertAlign or f.outline or f.shadow or f.condense or f.extend):
+            continue                  # v12 fix r2 (F2b): an underline, a strike or a vertical alignment: user-changed
+        if _alignment_extras(by_name[name].alignment) != _alignment_extras(old.alignment):
+            continue                  # v12 QA (Q2): rotation, indent, vertical or shrink set by hand: user-changed
+        if named_style_signature(by_name[name]) == named_style_signature(old):
+            out.append(name)
     return out
 
 
@@ -707,6 +855,16 @@ def dictionary_markdown(data: dict[str, Any]) -> str:
                      f"| {st['zoom']['value']} | {st['freeze']['value'] or 'none'} | {srcs} |")
     lines += ["", "### Colours", "", "| Key | Hex | Source |", "| --- | --- | --- |"]
     lines += [f"| {k} | {v['value']} | {_md(v['source'])} |" for k, v in data["colors"].items()]
+    if data.get("total_fill_presets"):
+        # v12: the five presettable total-fill colours (layout option total_fill, --total-fill-color)
+        lines += ["", "### Total fill presets", "",
+                  "The colours `--total-fill-color` (or the specification's `layout.total_fill_color`) can name. "
+                  "Without a preset the total fill takes `colors.total_fill`, the built-in colour of the look in "
+                  "force (each style sets its own).", "",
+                  "| Preset | Colour key | Hex | Source |", "| --- | --- | --- | --- |"]
+        for k, v in data["total_fill_presets"].items():
+            hexv = data.get("colors", {}).get(v["value"], {}).get("value", "?")
+            lines.append(f"| {k} | {v['value']} | {hexv} | {_md(v['source'])} |")
     lines += ["", "### Number formats", "", "| Key | Format | Source |", "| --- | --- | --- |"]
     lines += [f"| {k} | `{_md(v['value'])}` | {_md(v['source'])} |" for k, v in data["number_formats"].items()]
     lines += ["", "Contract column types take these formats (design 6.8, land and build):", "",

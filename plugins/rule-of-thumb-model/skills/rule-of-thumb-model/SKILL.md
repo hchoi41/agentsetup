@@ -413,7 +413,7 @@ gives no number. This skill measures it:
      a fraction shows two decimals (`amount2`), so 7.25 is not shown as 7. The audit checks the format build
      recorded for each raw column.
    - A style, a whole look by one name (v11): `"style"` in the specification, or `--style NAME` on build, theme
-     and audit: `maximus` (the default look; also `suit-and-tie`), `bw` (no fill, black text; also `barebone`,
+     and audit: `maximus` (the default look; also `suit-and-tie`), `bw` (no fill except the total fill when on, black text except the grey check cells; also `barebone`,
      `black-and-white`, `BW`), `candy` (the look of the owner's reference workbook), `cfi`, `mckinsey`, `365career` (also `365careers`). A style is a whole look chosen by one name; a named override (`--use NAME`) changes one thing on top of it, for example `rotm.py theme <workbook> --style bw --use links_green` (theme and audit take `--use`; build has no `--use` and takes named overrides from the model's `style_overrides.json`). `candy` is the look of the owner's reference workbook, read from his photos (four of its five colours are the project manager's estimates from the photos; the white of the section titles is as the photos show), with section titles in white bold text on a navy band across the sheet; `cfi` is measured from CFI's own workbooks and read in CFI's modelling guide, with two values the plugin chose between two measured candidates (the header rule and the title fill); `mckinsey` follows the colour words of McKinsey's own model guide and the text and rule colours of McKinsey's public report exhibits (no McKinsey workbook was measured; the shades of its yellow input fill and blue link fill and its thin grey 808080 header rule are the plugin's); `365career` is measured from the workbooks of one 365careers course, and its blue input mark comes from one model of that course. The plugin is not affiliated with CFI, McKinsey or 365careers. Arial and
      sizes 8 and 9 stay in every style. Layers: the plugin dictionary, then the style, then `--use`, then the
      project override file. An unknown name is refused with the nearest name when one is close enough (difflib ratio 0.6 or more; the refusal also lists every style) and nothing is written. The
@@ -428,6 +428,17 @@ gives no number. This skill measures it:
      as `S-MERGED` (`R-MERGED` on a raw sheet). On a styled build the audit also compares the style's hash
      (`W-STYLE-HASH`). theme never merges or unmerges cells; it restyles the first cell of a merged range and keeps its alignment. check, audit,
      lift, diff, document, trace and extend work on a merged build.
+   - Total fill (v12): `"layout": {"total_fill": "row" | "col" | "both"}` in the specification, or `--total-fill
+     MODE` on build and theme, fills the cells of totals in a mild colour (row: the total row at the bottom of
+     each block; col: the total column at the right; both: both; only grid and measures blocks have them); off by default (`--no-total-fill` or `--total-fill off`). `--total-fill-color grey|blue|green|sand|rose`
+     (or `layout.total_fill_color`) names a preset; without it each style's built-in colour is used. The manifest
+     records the option; theme keeps it unless told otherwise, and audit's S-FILL expects the fill on exactly the
+     total cells (`references/style-dictionary.md` section 3b). A model built before 0.12.0 gives S-FONTCOLOR on
+     its check cells (`bw` also S-NUMFMT; a styled build W-STYLE-HASH) until `ROTM build MODEL --force` or
+     `ROTM theme <workbook> --in-place` (section 3b, "Upgrading").
+   - Check cells (v12): the Result cells of checks and alerts are light grey italics (767676, WCAG AA on white) in
+     every style; FAIL and ALERT still show in red through the number format (in `bw`: bold black). The master
+     check stays bold black.
    - Never style a cell by hand. A project changes the look in `MODEL/style_overrides.json`
      (`{"rotm_dictionary_override": 1, "use": ["input_blue_font"], "set": {...}}`), then rebuilds.
    - A workbook the plugin did not build: `ROTM theme <workbook>` (values and formulas are compared before and after
@@ -675,6 +686,7 @@ Exit codes of every subcommand:
 | blue input font instead of the yellow fill | `"use": ["input_blue_font"]` in `MODEL/style_overrides.json`, rebuild |
 | another whole look (black and white, the owner's reference look, ...) | `ROTM build MODEL --style bw` (or `candy`, `cfi`, `mckinsey`, `365career`; `maximus` is the default look); a workbook the plugin did not build: `ROTM theme <workbook> --style bw` |
 | merged sheet titles and block headings | `ROTM build MODEL --merge-headings` (or `"layout": {"merge_headings": true}` in the specification) |
+| totals on a mild fill | `ROTM build MODEL --total-fill both` (or `row`, `col`; `--total-fill-color sand` for a preset; or `"layout": {"total_fill": "both"}` in the specification); a built workbook: `ROTM theme <workbook> --total-fill both`; a total fill set with theme lasts until the next rebuild, so to keep it put `layout.total_fill` (and `total_fill_color`) in the specification |
 | the master check shows FAIL | `ROTM check MODEL`: it names each failing check with its actual and expected values |
 | more or fewer raw rows after a refresh | "After a refresh" above |
 | no Excel on the machine | build and audit work (a rebuild over a query attached by hand is refused: P2); `check`, `recalc` and `render` exit 3; report "audited but not recalculated" |

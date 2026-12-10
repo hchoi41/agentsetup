@@ -113,6 +113,11 @@ class Spec:
     # gives it, which builds as false)
     style: str | None = None
     merge_headings: bool | None = None
+    # v12: the layout option total_fill (--total-fill MODE / --no-total-fill, else the spec's layout.total_fill; None
+    # when neither gives it, which builds as "off") and total_fill_color (--total-fill-color PRESET, else the spec's
+    # layout.total_fill_color; None: the built-in colour of the look in force, colors.total_fill)
+    total_fill: str | None = None
+    total_fill_color: str | None = None
 
     def sheet(self, name: str) -> SheetSpec | None:
         for s in self.sheets:
@@ -269,12 +274,15 @@ def example_channel_allowed(root: str | Path) -> bool:
 
 def load_spec(path: str | Path, *, require_agreed: bool = True,
               cli_settings: dict[str, Any] | None = None, style: str | None = None,
-              merge_headings: bool | None = None) -> Spec:
+              merge_headings: bool | None = None, total_fill: str | None = None,
+              total_fill_color: str | None = None) -> Spec:
     """Parse, validate and resolve a spec; raises common.Refusal listing every problem with its JSON path.
     `path` may be the spec file or its model folder. With `require_agreed`, every raw table's contract must be
     agreed (channel "example" only inside SKILL or PLUGIN, design 5). v11: `style` (--style) wins over the spec's
     "style"; `merge_headings` (--merge-headings / --no-merge-headings) wins over the spec's layout.merge_headings.
-    An unknown style is refused with the nearest name before anything is built."""
+    An unknown style is refused with the nearest name before anything is built. v12: `total_fill` (--total-fill MODE,
+    or "off" for --no-total-fill) wins over the spec's layout.total_fill, and `total_fill_color` (--total-fill-color)
+    over its layout.total_fill_color; an unknown mode or preset is refused before anything is built."""
     from . import common, dictionary as dictmod, schemas
     p = common.native_path(path)
     if p.is_dir():
@@ -292,11 +300,28 @@ def load_spec(path: str | Path, *, require_agreed: bool = True,
     dictionary = dictmod.load_for_model(root, spec_override=data.get("dictionary"), style=style_name)
     if merge_headings is None and isinstance(data.get("layout"), dict) and "merge_headings" in data["layout"]:
         merge_headings = bool(data["layout"]["merge_headings"])
+    # v12: the total fill, as merge_headings: the command line wins over the spec's layout
+    layout = data.get("layout") if isinstance(data.get("layout"), dict) else {}
+    if total_fill is not None and total_fill not in schemas.TOTAL_FILL_MODES:
+        near = schemas.nearest(str(total_fill), schemas.TOTAL_FILL_MODES)
+        raise common.Refusal(f"--total-fill: '{total_fill}' is not a total-fill mode"
+                             + (f"; did you mean '{near}'?" if near else ""),
+                             fix="use one of: " + ", ".join(schemas.TOTAL_FILL_MODES))
+    if total_fill is None and "total_fill" in layout:
+        total_fill = layout["total_fill"]
+    color_origin = "--total-fill-color"
+    if total_fill_color is None or not str(total_fill_color).strip():
+        total_fill_color = layout.get("total_fill_color") or None
+        color_origin = f"{p.name} layout.total_fill_color"
+    if total_fill_color is not None:
+        total_fill_color = str(total_fill_color).strip().casefold()
+        dictionary.total_fill_hex(total_fill_color, origin=color_origin)     # refuses an unknown preset
     settings = resolve_settings(data.get("settings"), dictionary, cli_settings)
     spec = Spec(path=p, root=root, data=data, name=data["name"], title=data["title"],
                 output=root / data.get("output", "model.xlsx"), product=data.get("product", "both"),
                 settings=settings, sheets=[], dictionary=dictionary, sha256=common.file_sha256(p),
-                style=dictionary.style_name, merge_headings=merge_headings)
+                style=dictionary.style_name, merge_headings=merge_headings, total_fill=total_fill,
+                total_fill_color=total_fill_color)
     problems = _Problems()
     _index_sheets(spec, problems)
     _load_contracts(spec, problems, require_agreed)

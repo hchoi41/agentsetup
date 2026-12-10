@@ -1,10 +1,10 @@
 {
  "rotm_report": 1,
  "tool": "rule-of-thumb-model",
- "version": "0.1.0",
+ "version": "0.12.0",
  "command": "audit",
  "target": "model.xlsx",
- "at": "2026-11-25T23:25:09+09:00",
+ "at": "2026-12-11T02:21:58+09:00",
  "strict": true,
  "exit_code": 0,
  "status": "pass",
@@ -60,6 +60,6 @@
    "workbook"
   ],
   "selected_rules": null,
-  "sha256": "8f6167ccf6e8e4a516158a9bac3d684b7a7fd06522a2b1901916262d6adf04ea"
+  "sha256": "bd3ff5e273a6fbe63dcf82cc0bab47938d48d95aef053039a061ca358e7c4873"
  }
 }

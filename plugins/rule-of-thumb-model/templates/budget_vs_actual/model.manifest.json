@@ -1,10 +1,10 @@
 {
  "rotm_manifest": 1,
- "plugin_version": "0.1.0",
- "built_at": "2026-11-25T23:25:01+09:00",
+ "plugin_version": "0.12.0",
+ "built_at": "2026-12-11T02:21:50+09:00",
  "spec": "model.spec.json",
  "spec_sha256": "514c0e29857521b814e2c0ae272e6f3ca72e6763a22f762a72358456fbbf0615",
- "dictionary_sha256": "af368b9475cc6952edc947b1973bc099b8f2fd6b9a85781c4d62db2b9269c82e",
+ "dictionary_sha256": "352fe94e293eaf8e2ffd358f07346dc09a07fefb867101d87b5edf77d9e9647a",
  "dictionary_applied": [],
  "workbook": "model.xlsx",
  "settings": {

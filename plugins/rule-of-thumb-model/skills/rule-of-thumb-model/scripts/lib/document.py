@@ -546,6 +546,12 @@ def _style_section(spec: Any, man: dict | None) -> list[str]:
         out.append(f"- Merged headings: {'on' if layout.get('merge_headings') else 'off'}"
                    + (f" ({merged} merged range{'s' if merged != 1 else ''}, listed in the manifest)"
                       if layout.get("merge_headings") else ""))
+        if "total_fill" in layout:
+            # v12: the total fill (layout option) and its colour
+            preset = layout.get("total_fill_color")
+            out.append(f"- Total fill: {layout.get('total_fill') or 'off'}"
+                       + (f" (colour: preset {preset})" if preset else
+                          " (colour: the built-in colour of the style)" if layout.get("total_fill") != "off" else ""))
     out.append("- Named overrides applied: " + (", ".join(applied) if applied else "none"))
     if spec is not None and spec.data.get("dictionary"):
         out.append(f"- Project override file: `{spec.data['dictionary']}`")

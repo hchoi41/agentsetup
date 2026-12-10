@@ -13,7 +13,10 @@
   "BOOKS": "Book research (research ..._research_books_v1.md); claim checks in research/verify/books_check_v1.json.",
   "GUIDES": "Local guides research (research ..._research_local_guides_v1.md), including Max's own files (its section C); claim checks in research/verify/local_guides_check_v1.json.",
   "PLATFORMS": "Platform research (research ..._research_platforms_standards_v1.md); claim checks in research/verify/platforms_standards_check_v1.json.",
-  "PLUGIN": "The plugin's own choice (design rotm_design_v1.md, or builder M2); listed for Max to decide where it matters."
+  "PLUGIN": "The plugin's own choice (design rotm_design_v1.md, or builder M2); listed for the owner to decide where it matters.",
+  "MAXV12": "The owner's instruction of 2026-12-10 (not shipped with the plugin): in every style the check cells (cell types check and alert; the owner calls them 'AUDIT') are light grey italics, the master check stays bold and a failing check stays visible; a layout option total fill (off, the default, row, col or both) that fills the cells of totals; five presettable mild, professional fill colours for it; a built-in total-fill colour in every style that does not clash with the style's own fills. It names the looks; it gives no hex values.",
+  "WEB": "Web research of 2026-12-10 for v12 (not shipped with the plugin), cited by tag: WEB/wcag-aa (WCAG 2.x contrast: 4.5 to 1 for text of normal size, which Arial 8 and 9 are; webaim.org/articles/contrast; ratios computed by script with the WCAG relative-luminance formula against white FFFFFF); WEB/excel-explanatory-text (Excel's built-in cell style 'Explanatory Text': italic, font 7F7F7F, read from openpyxl.styles.builtins by script); WEB/office-theme (the Office 2013-2022 theme accents 4472C4, ED7D31, A5A5A5 and 70AD47 and their 'Lighter 80%' tints, the fills of Excel's '20% - AccentN' cell styles; learn.microsoft.com and the Sencha Office.js theme definition); WEB/fast (FAST Standard 02c rule 2.01-05 gives grey shading a meaning of its own, intra-sheet counter-flows); WEB/macabacus (muted fills recede; macabacus.com); WEB/icaew (ICAEW Intro to Financial Modelling part 8: use colour sparingly; yellow is the input-fill norm). Distances between colours are CIE76 dE, computed by script.",
+  "PMV12": "Decisions by the project manager and builder of the v12 build where the research gives a choice (the builder's brief of 2026-12-10; not shipped with the plugin); not the owner's own values; listed for the owner to confirm."
  },
  "font": {
   "value": "Arial",
@@ -200,6 +203,10 @@
    "value": "595959",
    "source": "SYNTHESIS D8 (regular 595959 notes; section 3 row 21); R2 section 5 (dark grey notes, a proposal)"
   },
+  "check_text": {
+   "value": "767676",
+   "source": "MAXV12 (check cells in light grey italics in every style); WEB/wcag-aa: 767676 is 4.54 to 1 on white, the lightest grey that meets WCAG AA (4.5 to 1) for text of normal size such as Arial 8 or 9; WEB/excel-explanatory-text: close to the grey of Excel's built-in Explanatory Text style, 7F7F7F (4.00 to 1, below AA). Darker than rule_line 808080 (3.95 to 1) and lighter than note_text 595959, so checks and notes stay apart. Fallbacks for the owner: 7F7F7F (Excel's exact value) or 595959 (darker)"
+  },
   "fail_text": {
    "value": "FF0000",
    "source": "PLUGIN: the [Red] colour of the check number format, used only for failing checks (design 9.5); SYNTHESIS D8 (FF0000 for failing checks)"
@@ -215,6 +222,52 @@
   "export_red": {
    "value": "FF0000",
    "source": "FAST 1.01-06 (red font for exports, check C1.9)"
+  },
+  "total_fill": {
+   "value": "D9E1F2",
+   "source": "MAXV12 (a built-in total-fill colour in every style, used when the total fill is on and no preset is named); PMV12: the value of the plugin dictionary, so the built-in of maximus and of a build with no style: the preset blue (total_fill_blue). maximus already uses greys (col_header_fill D9D9D9, row_header_fill F2F2F2) and a yellow (input_fill FFF2CC); the preset grey EDEDED would merge with the row-header band (1.7 dE from F2F2F2), and WEB/fast gives grey shading another meaning. Blue is at least 9.6 dE from every maximus fill and 29.9 dE from the input fill; black text 16.0 to 1"
+  },
+  "total_fill_grey": {
+   "value": "EDEDED",
+   "source": "WEB/office-theme: the Office theme Accent3 A5A5A5 at Lighter 80% (the '20% - Accent3' cell-style fill); black text 17.94 to 1; 6.3 dE from white, the faintest preset on screen and in print; WEB/macabacus (muted grey recedes)"
+  },
+  "total_fill_blue": {
+   "value": "D9E1F2",
+   "source": "WEB/office-theme: the Office theme Accent1 4472C4 at Lighter 80% (the '20% - Accent1' fill, Excel's light table blue); black text 16.0 to 1; at least 10.2 dE from the other presets"
+  },
+  "total_fill_green": {
+   "value": "E2EFDA",
+   "source": "WEB/office-theme: the Office theme Accent6 70AD47 at Lighter 80% (the '20% - Accent6' fill); black text 17.59 to 1; at least 11.8 dE from every other preset and 12.1 dE from every fill of a style"
+  },
+  "total_fill_sand": {
+   "value": "FCE4D6",
+   "source": "WEB/office-theme: the Office theme Accent2 ED7D31 at Lighter 80% (the '20% - Accent2' fill); black text 17.21 to 1; 13.1 dE from the input fill FFF2CC; WEB/icaew (Excel's own Input style is peach: avoid it where inputs use that style)"
+  },
+  "total_fill_rose": {
+   "value": "F2DCDB",
+   "source": "PMV12: the Office 2007-2010 theme Accent2 C0504D at Lighter 80% (the Excel 2007-2010 '20% - Accent2' fill; from knowledge of the Office 2007 theme, not checked on the web); black text 16.04 to 1; nearest preset sand at 7.2 dE. It replaces lavender E4DFEC, 4.9 dE from blue (too close to tell apart at Arial 8); lavender is the fallback. Caveat: a pink-red may read as 'error' next to a red FAIL"
+  }
+ },
+ "total_fill_presets": {
+  "grey": {
+   "value": "total_fill_grey",
+   "source": "MAXV12 (five presettable mild, professional fill colours for the total fill); the colour colors.total_fill_grey (its source gives the research)"
+  },
+  "blue": {
+   "value": "total_fill_blue",
+   "source": "MAXV12 (five presettable mild, professional fill colours for the total fill); the colour colors.total_fill_blue (its source gives the research)"
+  },
+  "green": {
+   "value": "total_fill_green",
+   "source": "MAXV12 (five presettable mild, professional fill colours for the total fill); the colour colors.total_fill_green (its source gives the research)"
+  },
+  "sand": {
+   "value": "total_fill_sand",
+   "source": "MAXV12 (five presettable mild, professional fill colours for the total fill); the colour colors.total_fill_sand (its source gives the research)"
+  },
+  "rose": {
+   "value": "total_fill_rose",
+   "source": "MAXV12 (five presettable mild, professional fill colours for the total fill); the colour colors.total_fill_rose (its source gives the research)"
   }
  },
  "number_formats": {
@@ -285,6 +338,10 @@
   "alert": {
    "value": "[Red]\"ALERT\";[Red]\"ALERT\";\"OK\"",
    "source": "PLUGIN (v4, J-1): the Result cell of an alert row: 0 shows OK, 1 shows ALERT in red; an alert is not a failure and is not part of the master check; MAX (minimal colour: no fill, no conditional format)"
+  },
+  "master_check": {
+   "value": "[Red]\"FAIL\";[Red]\"FAIL\";\"OK\"",
+   "source": "PLUGIN (design 9.5): the master check, 0 shows OK, 1 shows FAIL in red; PMV12: a key of its own, equal to the 0.11.0 check format, so that a style's change to the check cells' format (bw's [Black]) leaves the master check as it was (MAXV12: the master check stays as it is)"
   },
   "general": {
    "value": "General",
@@ -554,16 +611,16 @@
     "source": "GUIDES L-38 (check L-38)"
    },
    "font_color": {
-    "value": "text",
-    "source": "PLUGIN (red only through the check number format, design 9.5)"
+    "value": "check_text",
+    "source": "MAXV12 (check cells in light grey italics in every style); WEB/wcag-aa (767676, legible at Arial 8 and 9); PLUGIN (a failing check is red only through the check number format, design 9.5)"
    },
    "bold": {
     "value": false,
     "source": "SURVEY E (99.1% of check formulas not bold; not re-checked)"
    },
    "italic": {
-    "value": false,
-    "source": "PLUGIN"
+    "value": true,
+    "source": "MAXV12 (check cells in light grey italics in every style); WEB/excel-explanatory-text (Excel's Explanatory Text style is italic)"
    },
    "fill": {
     "value": null,
@@ -600,16 +657,16 @@
     "source": "PLUGIN (v4, J-1)"
    },
    "font_color": {
-    "value": "text",
-    "source": "PLUGIN (red only through the check number format, design 9.5)"
+    "value": "check_text",
+    "source": "MAXV12 (check cells in light grey italics in every style); WEB/wcag-aa (767676, legible at Arial 8 and 9); PLUGIN (a failing check is red only through the check number format, design 9.5)"
    },
    "bold": {
     "value": false,
     "source": "SURVEY E (99.1% of check formulas not bold; not re-checked)"
    },
    "italic": {
-    "value": false,
-    "source": "PLUGIN"
+    "value": true,
+    "source": "MAXV12 (check cells in light grey italics in every style); WEB/excel-explanatory-text (Excel's Explanatory Text style is italic)"
    },
    "fill": {
     "value": null,
@@ -666,8 +723,8 @@
     "source": "PLUGIN"
    },
    "number_format": {
-    "value": "check",
-    "source": "PLUGIN (design 9.5)"
+    "value": "master_check",
+    "source": "PLUGIN (design 9.5); PMV12: its own format key since 0.12.0, the same format as before"
    },
    "align": {
     "value": "center",
@@ -1310,7 +1367,8 @@
     "MAXV11": "The owner's note of 2026-12-05 (not shipped with the plugin): the five style names with their aliases (Barebone/black-and-white/bw/BW, Maximus/Suit-and-tie, Candy, CFI, McKinsey) and the setting With merge / Without merge. It names the styles; it gives no values.",
     "PM": "Drafts by the project manager of the v11 build (the builder's brief, section 3.1; not shipped with the plugin); not the owner's own values; listed for Max to decide."
    },
-   "set": {}
+   "set": {},
+   "note": "v12: the values it keeps include the check cells in light grey italics (cell types check and alert, font check_text 767676) and the built-in total-fill colour colors.total_fill D9E1F2 (the preset blue), both values of the plugin dictionary."
   },
   "bw": {
    "aliases": [
@@ -1318,9 +1376,9 @@
     "black-and-white",
     "BW"
    ],
-   "meaning": "black and white: no fill anywhere, every font colour 000000; column headers bold with a thin black bottom rule; inputs marked by a thin black box; notes in italic black; a failing check shows FAIL or ALERT in bold black, with no [Red] in the number format",
+   "meaning": "black and white: no fill anywhere (except the total fill when that layout option is on), every font colour 000000 except the check cells, which are light grey italics in every style (v12); column headers bold with a thin black bottom rule; inputs marked by a thin black box; notes in italic black; a failing check shows FAIL or ALERT in bold black ([Black] in the number format), with no [Red]",
    "source": "MAXV11 (the name Barebone/black-and-white/bw/BW); PM (the draft values)",
-   "note": "Reduced: the check cells are bold whether they show OK or FAIL, because a conditional format (bold only on FAIL) would be a hidden rule the audit reports (S-CF).",
+   "note": "Reduced: the check cells are bold whether they show OK or FAIL, because a conditional format (bold only on FAIL) would be a hidden rule the audit reports (S-CF). v12: the check cells are grey italic (767676), so a passing check shows OK in grey bold italic, and the number formats carry [Black] so that FAIL and ALERT show in black (bold italic), not in the grey of the cell.",
    "sources": {
     "MAXV11": "The owner's note of 2026-12-05 (not shipped with the plugin): the five style names with their aliases (Barebone/black-and-white/bw/BW, Maximus/Suit-and-tie, Candy, CFI, McKinsey) and the setting With merge / Without merge. It names the styles; it gives no values.",
     "PM": "Drafts by the project manager of the v11 build (the builder's brief, section 3.1; not shipped with the plugin); not the owner's own values; listed for Max to decide."
@@ -1330,16 +1388,24 @@
      "fail_text": {
       "value": "000000",
       "source": "PM (bw: no red; a failing check is black)"
+     },
+     "total_fill": {
+      "value": "EDEDED",
+      "source": "MAXV12 (a built-in total-fill colour in every style); PMV12: the preset grey (total_fill_grey), a grey with no hue, so the sheet still reads as black and white. An exception to 'no fill' that applies only when the total fill option is on (it is off by default). EDEDED is faint on some laser printers; D9D9D9 (black text 14.88 to 1) is the clearer alternative for print, for the owner to decide"
      }
     },
     "number_formats": {
      "check": {
-      "value": "\"FAIL\";\"FAIL\";\"OK\"",
-      "source": "PM (bw: the check format without [Red])"
+      "value": "[Black]\"FAIL\";[Black]\"FAIL\";\"OK\"",
+      "source": "PM (bw: the check format without [Red]); PMV12: [Black] so that FAIL shows in black, not in the grey of the check cell (MAXV12: a failing check stays visible, in bold black in bw)"
      },
      "alert": {
-      "value": "\"ALERT\";\"ALERT\";\"OK\"",
-      "source": "PM (bw: the alert format without [Red])"
+      "value": "[Black]\"ALERT\";[Black]\"ALERT\";\"OK\"",
+      "source": "PM (bw: the alert format without [Red]); PMV12: [Black] so that ALERT shows in black, not in the grey of the check cell (MAXV12)"
+     },
+     "master_check": {
+      "value": "\"FAIL\";\"FAIL\";\"OK\"",
+      "source": "PM (bw: the master check format without [Red], as in 0.11.0); PMV12: kept apart from the check cells' [Black] format so that the master check's stored format is unchanged"
      }
     },
     "cell_types": {
@@ -1452,6 +1518,10 @@
      "candy_band_text": {
       "value": "FFFFFF",
       "source": "MAXPHOTO: white text on the band"
+     },
+     "total_fill": {
+      "value": "EDEDED",
+      "source": "MAXV12 (a built-in total-fill colour in every style); PMV12: the preset grey (total_fill_grey). candy uses blue 4472C4 (input font), yellow FFFFCC (input fill), green 008000 (links) and navy 1F3864 (bands): blue would echo the input font, green the link font, sand or rose would sit near the warm input yellow. Grey is 26.3 dE from candy_input_fill and at least 66 dE from the blue and the navy; candy headers have no fill, so a grey total merges with nothing"
      }
     },
     "cell_types": {
@@ -1561,6 +1631,10 @@
      "cfi_title_fill": {
       "value": "D9E5F7",
       "source": "CFIWB, measured: D9E5F7 fills 44.9% of title cells (the most common in 97 workbooks); BDD1F1 fills 24.4% (the most common in 100 workbooks). PM decision for D9E5F7 by the share of cells; BDD1F1 is the other candidate."
+     },
+     "total_fill": {
+      "value": "EDEDED",
+      "source": "MAXV12 (a built-in total-fill colour in every style); PMV12: the preset grey (total_fill_grey). The preset blue D9E1F2 is only 1.8 dE from cfi_title_fill D9E5F7 (a clash); grey is 10.6 dE from it and neutral next to the blue input font 3271D2. Alternative: green E2EFDA (20.4 dE), but not with --use links_green"
      }
     },
     "cell_types": {
@@ -1655,6 +1729,10 @@
      "note_text": {
       "value": "656565",
       "source": "MCKEXH, measured: footnotes in grey 656565, 7.7% of the characters on the 226 pages that hold an exhibit, body text on those pages included, the second text colour in 7 of 14 reports."
+     },
+     "total_fill": {
+      "value": "EDEDED",
+      "source": "MAXV12 (a built-in total-fill colour in every style); PMV12: the preset grey (total_fill_grey). mckinsey already uses yellow (input FFF2CC) and light blue (link fill DDEBF7): blue would be 4.5 dE from the link fill and read as 'link'. Grey is 7.9 dE from the link fill and 20.1 dE from the input fill, and suits the grey-and-black text (notes 656565). Alternative: green E2EFDA (17.1 dE from the link fill)"
      }
     },
     "cell_types": {
@@ -1709,6 +1787,10 @@
      "c365_navy": {
       "value": "002060",
       "source": "C365WB, measured: 002060, the navy of titles, headers, rules or bands, appears in 5 of the 6 models (a count of the models in which it is present, not of those in which it is the most common colour)."
+     },
+     "total_fill": {
+      "value": "D9E1F2",
+      "source": "MAXV12 (a built-in total-fill colour in every style); PMV12: the preset blue (total_fill_blue), a light tint of the navy family of the titles, headings and header rules (c365_navy 002060, 82.9 dE away). 365career has no other fill; its blue input font 0000FF is on unfilled cells, so a black total on pale blue reads differently from an input"
      }
     },
     "cell_types": {

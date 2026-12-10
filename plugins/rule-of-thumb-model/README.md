@@ -4,7 +4,31 @@ A Claude Code plugin for spreadsheet models in Excel and Google Sheets that sit 
 Power Query in Excel, Connected Sheets in Google Sheets). It holds one skill of the same name, eleven commands, four
 hooks and a library of model templates.
 
-Version 0.11.0, built 2026-12-05.
+Version 0.12.0, built 2026-12-10.
+
+New in 0.12.0: in every style the check cells (the Result cells of checks and alerts) are light grey italics
+(767676, the lightest grey that meets WCAG AA at Arial 8 or 9); FAIL and ALERT still show in red through the number
+format (in `bw`: bold black), and the master check keeps its look: bold, not grey (FAIL in red; in `bw`: bold black). A new layout option, the total fill
+(`--total-fill row|col|both`, `--no-total-fill`, or `"layout": {"total_fill": ...}` in the specification; off by
+default; row: the total row at the bottom of each block; col: the total column at the right), fills the cells of
+totals in a mild colour: one of five presets (`--total-fill-color
+grey|blue|green|sand|rose`) or the style's built-in colour (maximus and 365career blue D9E1F2; bw, candy, cfi and
+mckinsey grey EDEDED); the colour applies only when the mode is row, col or both, and named alone, with the mode
+off, it fills nothing and is only recorded (a later `theme --total-fill MODE` uses it; a later build uses it only when
+the specification's `layout.total_fill_color` or the `--total-fill-color` flag names it). The manifest records it; theme keeps it and audit expects it.
+Upgrade: every model built before 0.12.0 gives S-FONTCOLOR on its check and alert cells (`bw` also S-NUMFMT on
+them, and a styled build W-STYLE-HASH, because these values change the dictionary's hash) until it is rebuilt or
+restyled. The audit-on-write hook stops on such a workbook once it audits it again; while a clean strict audit
+of the unchanged file, made before the upgrade, is on record, the hook reuses it, so after upgrading run
+`rotm.py audit <model> --strict` once on each model. Two remedies, each checked on a 0.11.0
+unstyled build and a 0.11.0 `bw` build (then `audit --strict` exits 0): `rotm.py build <model> --force` (rebuilds
+from the specification; the manifest records 0.12.0), or `rotm.py theme <workbook> --in-place` (no `--style`
+needed: restyles the check and alert cells and the named styles 'rotm check' and 'rotm alert', keeps the recorded
+style and a `.bak` copy, and records the current dictionary in the manifest). On a machine without Excel, theme
+writes the restyled workbook without saved formula values until Excel opens and saves it (in place, a `.bak` copy
+of the original is kept); where saved values matter, restyle on a machine with Excel, or rebuild and run check
+there.
+Details: `skills/rule-of-thumb-model/references/style-dictionary.md`, section 3b.
 
 New in 0.11.0: six styles, each a whole look chosen by one name (`--style maximus|bw|candy|cfi|mckinsey|365career`, or
 `"style"` in the specification; `maximus` is the default look), and the layout option `merge_headings`

@@ -12,28 +12,34 @@
    },
    "build": {
     "exit_code": 0,
-    "sha256": "643a11ef23bf7f44f7acef227005a279a50eeabe780946aa9e2a7f7c07679a7a",
+    "sha256": "c5ee0d5bedd76047d0d37a77499c08e310cfacbe29515a8b8b624de090930099",
     "errors": 0,
     "warnings": 0,
     "strict": true,
     "spec_sha256": "10e784a3951a814b9010fbb5d12f19fe86340dd0d01a8d2de04fbdce2d3ba8e6",
-    "at": "2026-11-26T03:53:38+09:00"
+    "at": "2026-12-11T02:22:12+09:00"
    },
    "audit": {
-    "at": "2026-11-26T03:53:45+09:00",
+    "at": "2026-12-11T02:22:18+09:00",
     "exit_code": 0,
     "strict": true,
-    "sha256": "4e5c229013726476f3b1baf7310aa59ddf0357d62cdccd96a912f28e9554dc7f",
+    "sha256": "a4c07ce2c5b2e37430064cb704a50957e32f224a4c5340866b39341a0ba348c5",
     "errors": 0,
     "warnings": 0,
-    "info": 0
+    "info": 0,
+    "inputs": {
+     "sales": {
+      "raw_sha256": "231ccd4c3f7b17e4aa8ed5804afad65eaa3e2150e3bfe4facdfd8e67dc65be0e",
+      "contract_sha256": "5a0d75bc1dc92d3bb27c43735848d3bf3d03d7065f674adf7f663c42571d0d46"
+     }
+    }
    },
    "check": {
-    "at": "2026-11-26T03:53:39+09:00",
+    "at": "2026-12-11T02:22:12+09:00",
     "exit_code": 0,
     "strict": true,
-    "input_sha256": "643a11ef23bf7f44f7acef227005a279a50eeabe780946aa9e2a7f7c07679a7a",
-    "output_sha256": "4e5c229013726476f3b1baf7310aa59ddf0357d62cdccd96a912f28e9554dc7f",
+    "input_sha256": "c5ee0d5bedd76047d0d37a77499c08e310cfacbe29515a8b8b624de090930099",
+    "output_sha256": "a4c07ce2c5b2e37430064cb704a50957e32f224a4c5340866b39341a0ba348c5",
     "recalculated": true,
     "refreshed": false,
     "checks": 14,
@@ -43,12 +49,18 @@
     "master": 0,
     "errors": 0,
     "warnings": 0,
-    "line": "checks: 14 of 14 hold"
+    "line": "checks: 14 of 14 hold",
+    "inputs": {
+     "sales": {
+      "raw_sha256": "231ccd4c3f7b17e4aa8ed5804afad65eaa3e2150e3bfe4facdfd8e67dc65be0e",
+      "contract_sha256": "5a0d75bc1dc92d3bb27c43735848d3bf3d03d7065f674adf7f663c42571d0d46"
+     }
+    }
    },
    "render": {
-    "at": "2026-11-26T03:53:45+09:00",
+    "at": "2026-12-11T02:22:19+09:00",
     "exit_code": 0,
-    "sha256": "4e5c229013726476f3b1baf7310aa59ddf0357d62cdccd96a912f28e9554dc7f",
+    "sha256": "a4c07ce2c5b2e37430064cb704a50957e32f224a4c5340866b39341a0ba348c5",
     "files": [
      "reports/render/cover.png",
      "reports/render/inputs.png",

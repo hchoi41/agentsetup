@@ -46,6 +46,17 @@ command too. Then `<SKILL_DIR>/references/fast-standard-rules.md` for the publis
      manifest (`layout.merged`). The audit accepts a listed range only if it is one row, starts at a title or
      heading cell build wrote and covers no formula or typed value beyond its first cell; any other merged
      range gives `S-MERGED` (a raw sheet: `R-MERGED`).
+   - Total fill (v12): a build with the layout option `total_fill` (row: the total row at the bottom of each block;
+     col: the total column at the right; or both) records it in the manifest's `layout`; S-FILL then expects the
+     total-fill colour (the recorded preset, else the style's built-in colour) on exactly the total cells build
+     fills, and the cell type's own fill on every other cell that holds a value (a fill on an empty cell is not
+     checked). A recorded preset the dictionary does not know is an S-FILL warning naming the nearest preset; a
+     recorded mode outside off/row/col/both makes the manifest not valid, and the audit runs without it ("manifest
+     not used"). A workbook with a total fill audited apart from its manifest gets S-FILL on each filled total
+     (without a manifest the accepted fills are the cell types' fills, as in 0.11.0); audit it with its manifest.
+   - Upgrade (v12): a model built before 0.12.0 gives S-FONTCOLOR on its check and alert cells (`bw` also
+     S-NUMFMT; a styled build W-STYLE-HASH) until `rotm.py build <model> --force` or `rotm.py theme <workbook>
+     --in-place` (`references/style-dictionary.md` section 3b).
    - Bands (v11c): with a look whose heading has a fill (`candy`), a heading row whose band cells (column B to the end
      of the band end of the sheet) are missing or not filled gives `S-BAND`. A solid white heading fill counts as
      a fill here (S-FILL reads white as no fill). theme checks its result with the same function. Limit: openpyxl drops the format of the covered cells of a merged range, so a merged heading that is unmerged by hand shows its covered cells without the fill, and neither theme's check nor `S-BAND` sees it (both read the merged range the manifest records).

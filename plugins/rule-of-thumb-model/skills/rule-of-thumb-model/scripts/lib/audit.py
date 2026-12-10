@@ -2295,8 +2295,33 @@ def _style_hash_rule(ctx: _Ctx) -> None:
                 f"--style {style}", data={"style": style, "recorded": recorded, "current": current})
 
 
+def _total_fill_layout_problem(manifest: dict[str, Any] | None, d: Any) -> str | None:
+    """v12 fix r1 (F9): why the manifest's recorded total-fill layout cannot be resolved, naming the value and the
+    nearest valid one; None when it resolves or when no layout is recorded. Through the audit command only an unknown
+    preset reaches this: a mode outside off/row/col/both makes the manifest schema refuse the manifest, and the
+    reader then audits without it (note 'manifest not used'). The mode branch covers a manifest given directly."""
+    from . import schemas
+    layout = (manifest or {}).get("layout") if isinstance(manifest, dict) else None
+    if not isinstance(layout, dict):
+        return None
+    mode = layout.get("total_fill")
+    if "total_fill" in layout and mode not in schemas.TOTAL_FILL_MODES:
+        near = schemas.nearest(str(mode), list(schemas.TOTAL_FILL_MODES))
+        return (f"the manifest's layout.total_fill is '{mode}', which is not a total-fill mode"
+                + (f" (nearest: '{near}')" if near else f" (one of: {', '.join(schemas.TOTAL_FILL_MODES)})"))
+    preset = layout.get("total_fill_color")
+    if preset is not None and (not isinstance(preset, str) or preset.strip().casefold()
+                               not in d.total_fill_presets()):
+        presets = list(d.total_fill_presets())
+        near = schemas.nearest(str(preset).strip().casefold(), presets)
+        return (f"the manifest's layout.total_fill_color is '{preset}', which is not a preset of the dictionary"
+                + (f" (nearest: '{near}')" if near else f" (one of: {', '.join(presets)})"))
+    return None
+
+
 def _style_rules(ctx: _Ctx) -> None:
     from . import manifest as mmod
+    from . import styles
     _style_hash_rule(ctx)
     d = ctx.dictionary
     font = d.font_name
@@ -2305,9 +2330,37 @@ def _style_rules(ctx: _Ctx) -> None:
     fill_txt = ", ".join(f"{h} ({'/'.join(ts)})" for h, ts in sorted(fills.items())) or "none"
     color_txt = ", ".join(sorted(colors))
     fix = "apply the style dictionary with rotm.py theme <workbook> (a built model: rebuild it)"
+    # v12: the total fill the manifest's layout records (styles.manifest_total_fill, the rule build and theme use):
+    # on the cells it colours the expected fill is the total-fill colour, everywhere else the cell type's own
+    bad_layout = _total_fill_layout_problem(ctx.manifest, d) if ctx.manifest else None
+    if bad_layout is not None:
+        # v12 fix r1 (F9): a recorded total fill that cannot be resolved is not passed silently
+        total_fill = {}
+        ctx.add("S-FILL", "warning", f"{bad_layout}; the total fill could not be compared", "correct the manifest's "
+                "layout (or rebuild the model, or restyle it with rotm.py theme <workbook> --total-fill MODE)",
+                data={"layout": (ctx.manifest or {}).get("layout")})
+    else:
+        try:
+            total_fill = styles.manifest_total_fill(ctx.manifest, d) if ctx.manifest else {}
+        except common.RotmError as exc:
+            total_fill = {}
+            ctx.add("S-FILL", "warning", f"the manifest's total fill could not be resolved ({exc.message}); the "
+                    "total fill could not be compared", "correct the manifest's layout, or rebuild the model")
+    # v12 fix r2 (F1): without a manifest (absent or refused) the accepted fills are the cell types' fills, as in
+    # 0.11.0; a total-fill colour on an untyped cell keeps its S-FILL finding, with a message that says why
+    tf_colours: set[str] = set()
+    if not ctx.manifest:
+        for name in [None] + list(d.total_fill_presets()):
+            try:
+                h = d.total_fill_hex(name)
+            except (common.RotmError, KeyError, TypeError):
+                continue
+            if h:
+                tf_colours.add(str(h).upper())
     for sheet in ctx.worksheets():
         ranges = mmod.cell_type_ranges(ctx.manifest, sheet.name) if ctx.manifest else []
         sheet_size = _sheet_size_of(ctx, sheet.name)
+        sheet_fill = total_fill.get(sheet.name) or {}
         for c in sheet.iter_cells():
             if c.value is None or (isinstance(c.value, str) and not c.value.strip()):
                 continue
@@ -2329,9 +2382,11 @@ def _style_rules(ctx: _Ctx) -> None:
                     ctx.add("S-SIZE", "warning", f"size {_size_txt(size)} on a {ct} cell; the dictionary gives "
                             f"{expected} on this sheet", fix, sheet=sheet.name, cell=c.coord,
                             data={"size": size, "expected": expected, "cell_type": ct})
-                exp_fill = _norm_fill(st.fill)
+                total = sheet_fill.get((c.row, c.col))
+                exp_fill = _norm_fill(total if total is not None else st.fill)
                 if _norm_fill(c.fill) != exp_fill:
-                    ctx.add("S-FILL", "warning", f"fill {c.fill or 'none'} on a {ct} cell; the dictionary gives "
+                    what = "the total fill (layout.total_fill) gives" if total is not None else "the dictionary gives"
+                    ctx.add("S-FILL", "warning", f"fill {c.fill or 'none'} on a {ct} cell; {what} "
                             f"{exp_fill or 'no fill'}", fix, sheet=sheet.name, cell=c.coord,
                             data={"fill": c.fill, "expected": exp_fill, "cell_type": ct})
                 exp_color = _norm_font_color(st.font_color)
@@ -2351,8 +2406,10 @@ def _style_rules(ctx: _Ctx) -> None:
                         sheet=sheet.name, cell=c.coord, data={"size": size})
             f = _norm_fill(c.fill)
             if f is not None and f not in fills:
-                ctx.add("S-FILL", "warning", f"fill {f} is not a fill of the style dictionary (fills: {fill_txt})", fix,
-                        sheet=sheet.name, cell=c.coord, data={"fill": f})
+                msg = (f"fill {f} is a total-fill colour; without the manifest the audit cannot tell whether a total "
+                       "fill belongs on this cell" if f in tf_colours
+                       else f"fill {f} is not a fill of the style dictionary (fills: {fill_txt})")
+                ctx.add("S-FILL", "warning", msg, fix, sheet=sheet.name, cell=c.coord, data={"fill": f})
             fc = _norm_font_color(c.font_color)
             if fc not in colors:
                 ctx.add("S-FONTCOLOR", "warning", f"font colour {fc} is not a font colour of the style dictionary "

@@ -85,6 +85,36 @@
     "input_sha256": "a71682713585ba022f85438949c83d87ebcd4e4cfe2c66f46d53334ef49f3abb",
     "output_sha256": "c127ac3aca0ddd1f9a743617eb8bed0eb37535d6b10dd128072833e5917cf4a4",
     "at": "2026-11-26T14:51:32+09:00"
+   },
+   {
+    "step": "build",
+    "input_sha256": null,
+    "output_sha256": "56a48643e276cbabe965d5398949248bd6d2419ab61a1d7386a808916d76da28",
+    "at": "2026-12-11T00:40:48+09:00"
+   },
+   {
+    "step": "check",
+    "input_sha256": "56a48643e276cbabe965d5398949248bd6d2419ab61a1d7386a808916d76da28",
+    "output_sha256": "f8715cb55149c2010124a184b492cd1c0cdbd5c3c423f1b7db3e7d9a081163d4",
+    "at": "2026-12-11T00:40:50+09:00"
+   },
+   {
+    "step": "build",
+    "input_sha256": null,
+    "output_sha256": "cba5a582882c3765bb5eaca32398f178f7e699d5ff9b3b7f63bd01cbc32f7a3b",
+    "at": "2026-12-11T01:55:00+09:00"
+   },
+   {
+    "step": "build",
+    "input_sha256": null,
+    "output_sha256": "4ef7dc2dd081565a8847daee43343bc008bc70141ad7ab18804308102f232790",
+    "at": "2026-12-11T02:22:38+09:00"
+   },
+   {
+    "step": "check",
+    "input_sha256": "4ef7dc2dd081565a8847daee43343bc008bc70141ad7ab18804308102f232790",
+    "output_sha256": "42e84d8f254b1c9bfa6b205589f916ced19184b697985f8311fd3ff485ec1191",
+    "at": "2026-12-11T02:22:38+09:00"
    }
   ]
  }
