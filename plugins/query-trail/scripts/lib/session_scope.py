@@ -83,7 +83,7 @@ def claim_path(run: Path) -> Path:
 
 @contextmanager
 def _change_lock():
-    """Serialize short ownership changes in this home, never a query or a user decision."""
+    """Serialize ownership and short local writes. Never wait for input or a warehouse query here."""
     home = hl.qt_home()
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Closing the descriptor releases the OS lock even when a client terminates.
@@ -284,30 +284,47 @@ def _checked_directory(path: Path, record: dict) -> Path:
     return run
 
 
-def _expect_unclaimed(path: Path) -> None:
+def _expect_unclaimed(path: Path) -> Path:
     """Manual use still works on an unclaimed run without a host identifier."""
     try:
         path = path.resolve()
     except (ValueError, RuntimeError) as exc:
         raise ScopeError("Cannot verify this run folder.") from exc
     if not path.name:
-        return
+        return path
     try:
         claim_path(path).lstat()
     except FileNotFoundError:
-        return
+        return path
     raise ScopeError("This run is in use. Use the owning session and its QT_HOME or detach it first.")
 
 
-def command_run_path(path: Path) -> Path:
-    """Bind a parsed --run-dir to the canonical folder before any CLI work."""
-    bound = False
-    for _sid, record, _snapshot in _bound_hosts():
+Selection = tuple[Path, tuple[tuple[str, bytes], ...]]
+
+
+def command_selection(path: Path) -> Selection:
+    """Pin the inspected directory and each activation, including its unique nonce."""
+    owners = []
+    for sid, record, snapshot in _bound_hosts():
         path = _checked_directory(path, record)
-        bound = True
-    if not bound:
-        _expect_unclaimed(path)
-    return path
+        owners.append((sid, snapshot))
+    if not owners:
+        path = _expect_unclaimed(path)
+    return path, tuple(owners)
+
+
+def command_run_path(path: Path) -> Path:
+    """Return the physical folder that passed the CLI session check."""
+    return command_selection(path)[0]
+
+
+@contextmanager
+def local_update(selection: Selection):
+    """A delayed decision or close may only commit for its original activation."""
+    with _change_lock():
+        if command_selection(selection[0]) != selection:
+            raise ScopeError("This run changed owners or was reactivated. Check the current request and retry.")
+        yield
 
 
 def check_warehouse_run(run_dir: Path) -> None:
@@ -340,7 +357,9 @@ def state_update_path(path: Path) -> Path:
         path = run / "run_state.json"
         bound = True
     if not bound:
-        _expect_unclaimed(path.parent)
+        path = _expect_unclaimed(path.parent) / path.name
+        if path.is_symlink() or path.resolve() != path:
+            raise ScopeError("Use the run's own state file, not a link.")
     return path
 
 

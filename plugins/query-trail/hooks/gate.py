@@ -287,6 +287,40 @@ def _nested(name: str, args: list[str]) -> tuple[str, bool] | None:
     return None
 
 
+def _substitutions(cmd: str, posix: bool) -> list[str]:
+    """Find outer executable substitutions, preserving shell quote and escape context."""
+    parts = []
+    escape = "\\" if posix else "\x60"
+    # A substitution starts a new quote context. Return only the outer body,
+    # so recursive script_calls processes a nested command exactly once.
+    stack: list[tuple[int, str, str]] = []
+    quote = ""
+    i = 0
+    while i < len(cmd):
+        char = cmd[i]
+        if quote != "'" and char == escape:
+            i += 2
+            continue
+        if char in ("'", '"') and quote in ("", char):
+            quote = "" if quote else char
+        elif quote != "'":
+            if stack and not quote and char == stack[-1][1]:
+                start, _, quote = stack.pop()
+                if not stack:
+                    parts.append(cmd[start:i])
+            elif cmd.startswith("$(", i):
+                stack.append((i + 2, ")", quote))
+                quote = ""
+                i += 1
+            elif posix and char == "\x60":
+                stack.append((i + 1, char, quote))
+                quote = ""
+            elif stack and not quote and char == "(":
+                stack.append((i + 1, ")", quote))
+        i += 1
+    return parts
+
+
 def script_calls(cmd: str, posix: bool = True, depth: int = 0) -> list[tuple[str, list[str]]]:
     """Return direct Python scripts or -m targets and only their own arguments.
 
@@ -294,13 +328,9 @@ def script_calls(cmd: str, posix: bool = True, depth: int = 0) -> list[tuple[str
     argument is data. CLI checks still validate the expanded path and session.
     """
     calls = []
-    # A printed single-quoted literal does not execute a substitution. Inspect
-    # visible commands in $(...) and Bash backticks even in double-quoted text.
     if depth < 3 and ("$(" in cmd or (posix and "\x60" in cmd)):
-        pattern = r"'[^']*'|\$\(([^()]*)\)" + (r"|\x60([^\x60]*)\x60" if posix else "")
-        for match in re.finditer(pattern, cmd):
-            if match.lastindex:
-                calls.extend(script_calls(match[match.lastindex], posix, depth + 1))
+        for body in _substitutions(cmd, posix):
+            calls.extend(script_calls(body, posix, depth + 1))
     for words, _ in segments(cmd.replace("\n", " ; "), windows_paths=not posix):
         name, args = _command(words)
         if name in {"uv", "poetry", "pipenv"} and args[:1] == ["run"]:

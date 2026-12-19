@@ -652,6 +652,81 @@ raise SystemExit(session.main())
                     self.hook("gate", tool, command=f"{actual} | {display} 'run_steps.py'", expected=0 if verified else 2)
         self.session("deactivate")
 
+    def test_unbound_writes_use_the_checked_physical_directory(self):
+        alias = self.run_alias("manual alias", self.a)
+        probe = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from lib import session_scope as scope
+alias, target = map(Path, sys.argv[2:])
+assert scope.command_run_path(alias) == target.resolve()
+with scope.state_update(alias / "run_state.json") as dest:
+    assert dest == target.resolve() / "run_state.json"
+"""
+        self.execute(["-c", probe, SESSION.parent, alias, self.a])
+
+    def test_local_commits_recheck_the_exact_activation_under_lock(self):
+        probe = """
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from lib import session_scope as scope, runctx
+sys.modules.setdefault("duckdb", SimpleNamespace(Error=RuntimeError))
+run = Path(sys.argv[2])
+prog, owner = sys.argv[3:]
+scope.activate("host-A", run)
+ap = runctx.base_parser(prog, "local commit")
+args = ap.parse_args(["--run-dir", str(run)])
+args.apply = True
+args.redact_quoted = False
+ap.parse_args = lambda argv: args
+if owner != "same":
+    scope.deactivate("host-A")
+    scope.activate(owner, run)
+events = []
+original = scope._change_lock
+@contextmanager
+def observed():
+    with original():
+        events.append("enter")
+        try:
+            yield
+        finally:
+            events.append("exit")
+scope._change_lock = observed
+def write(a):
+    events.append("commit")
+    return 0
+import io, contextlib
+with contextlib.redirect_stderr(io.StringIO()):
+    rc = runctx.run_cli_args(write, ap, [])
+if owner == "same":
+    assert rc == 0 and events == ["enter", "commit", "exit"], (rc, events)
+else:
+    assert rc == 2 and events == ["enter", "exit"], (rc, events)
+scope.deactivate("host-A" if owner == "same" else owner)
+"""
+        for prog in ("decide.py", "close.py"):
+            for owner in ("host-A", "host-B", "same"):
+                with self.subTest(prog=prog, owner=owner):
+                    self.execute(["-c", probe, SESSION.parent, self.a, prog, owner])
+
+    def test_substitutions_distinguish_escaped_examples_from_calls(self):
+        self.session("activate", self.a)
+        call = "python preflight.py --run-dir runs/A"
+        for tool, display, escape in [("Bash", r"printf '%s\n'", "\\"), ("PowerShell", "Write-Output", "\x60")]:
+            with self.subTest(tool=tool):
+                self.hook("gate", tool, command=f'{display} "{escape}$({call})"')
+                self.hook("gate", tool, command=f'{display} "{escape}{escape}$({call})"', expected=2)
+                self.hook("gate", tool, command=f"{display} '$({call})'")
+                self.hook("gate", tool, command=f"{display} \"'$({call})'\"", expected=2)
+                self.hook("gate", tool, command=f'{display} "$(echo $({call}))"', expected=2)
+        self.hook("gate", "Bash", command=f'echo "\\\x60{call}\\\x60"')
+        self.hook("gate", "Bash", command=f'echo "\x60{call}\x60"', expected=2)
+
     def test_state_validation_and_write_share_the_handoff_lock(self):
         # Observe the actual CLI call order, without timing a concurrent process.
         self.session("activate", self.a)
