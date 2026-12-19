@@ -714,6 +714,27 @@ scope.deactivate("host-A" if owner == "same" else owner)
                 with self.subTest(prog=prog, owner=owner):
                     self.execute(["-c", probe, SESSION.parent, self.a, prog, owner])
 
+    def test_literal_bash_display_does_not_grant_a_receipt_or_hide_a_command(self):
+        self.session("activate", self.a)
+        check = f'python "{SESSION}" check --run-dir "{self.a}"'
+        other = "python preflight.py --run-dir other"
+        block = f"cat <<'TEXT'\n{other}\n{check}\nTEXT"
+        self.hook("gate", "Bash", command=block)
+        self.session("check", self.a, expected=2)
+        for checked in (False, True):
+            if checked:
+                self.hook("gate", "Bash", command=check)
+                self.session("check", self.a)
+            for shown in [block, block + "\n", f'cat <<"TEXT"\n$({other})\nTEXT',
+                          f"cat <<-'TEXT'\n\t{other}\n\tTEXT"]:
+                self.hook("gate", "Bash", command=shown)
+            for command in [block + "\n" + other, block + "\n" + other + "\nTEXT",
+                            f"cat <<-'TEXT'\n\tTEXT\n{other}\nTEXT",
+                            f"cat <<TEXT\n$({other})\nTEXT",
+                            f"cat <<'TEXT' | {other}\nhello\nTEXT",
+                            other + "\n" + block]:
+                self.hook("gate", "Bash", command=command, expected=2)
+
     def test_substitutions_distinguish_escaped_examples_from_calls(self):
         self.session("activate", self.a)
         call = "python preflight.py --run-dir runs/A"

@@ -121,6 +121,13 @@ Give the quoted absolute run folder and the actual host ID if an ID is required.
 printing or chaining commands is insufficient. Only a successful check in this activation
 can complete the receipt. Keep a single warehouse script in each tool call.
 
+Run the check on a single line. In Git Bash on Windows, use quoted absolute
+paths such as `"C:/example/query-trail/scripts/session.py"`. In PowerShell
+use the call operator `&` before a quoted interpreter path or `$env:QT_PY`.
+For examples, use a quoted print argument or a standalone Bash `cat` with
+a quoted here-document delimiter on its own closing line. Neither counts
+as a session check. Compound shell expressions may require separate calls.
+
 While a session is active or reserved in QT_HOME, warehouse commands must identify
 their own checked session. Missing or unrelated identifiers cannot fall back to manual
 warehouse access. Standalone warehouse use needs an idle home and an unclaimed run.

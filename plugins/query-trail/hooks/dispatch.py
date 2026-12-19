@@ -37,11 +37,31 @@ RECORDED_FAILURE = re.compile(
 )
 
 
+def _literal_cat(command: str) -> bool:
+    """Recognize only a standalone Bash cat with one quoted here-document."""
+    head, sep, body = command.partition("\n")
+    if not sep or "\r" in command:
+        return False
+    match = re.fullmatch(r"""[ \t]*cat[ \t]*<<(-?)[ \t]*(['"])([A-Za-z_]\w*)\2[ \t]*""", head)
+    if not match:
+        return False
+    lines = body.rstrip("\n").split("\n")
+    if match[1]:
+        lines = [line.lstrip("\t") for line in lines]
+    # The FIRST delimiter must close the entire command. A second matching
+    # line after a real command cannot turn that command into display text.
+    return lines[-1] == match[3] and match[3] not in lines[:-1]
+
+
 def policy_input(payload: dict) -> dict:
-    """Remove the literal diagnostic from the parser's copy only."""
+    """Remove literal display text and recorded diagnostics from the parser's copy only."""
     inputs = payload.get("tool_input") or {}
     command = inputs.get("command")
-    match = RECORDED_FAILURE.search(command) if isinstance(command, str) else None
+    if not isinstance(command, str):
+        return payload
+    if payload.get("tool_name") == "Bash" and _literal_cat(command):
+        return {**payload, "tool_input": {**inputs, "command": "cat"}}
+    match = RECORDED_FAILURE.search(command)
     if not match:
         return payload
     checked = command[:match.start("reason")] + '"recorded failure"'
