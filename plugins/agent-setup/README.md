@@ -13,7 +13,7 @@ Skills for keeping the shared agent setup and the tools on a machine up to date.
 
 ## Hooks
 
-The plugin carries two warning-only hooks, the launch scrub check and the explicit Codex sandbox check. They take effect only when you install or enable the plugin. They never block the action that triggered them. Codex on Windows uses Python directly. The Bash commands remain available for Claude Code. Review any changed hook commands in your host before trusting the new version.
+The plugin carries two warning-only hooks, the launch scrub check and the explicit Codex sandbox check. They take effect only when you install or enable the plugin. They never block the action that triggered them. On Windows, Codex uses the bundled `run_windows.cmd` launcher. It checks for Python 3.10+ on PATH as `python.exe` or `py.exe -3` before forwarding the event. The Bash commands remain available for Claude Code. Review any changed hook commands in your host before trusting the new version.
 
 ## Install
 
