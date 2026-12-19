@@ -30,6 +30,29 @@ RUN_ARGUMENT = re.compile(
 )
 
 
+# A state command records the client name in its final quoted error message.
+# Do not treat that text as a request to start another client. Restrict this
+# to the final literal reason. Initial commands and other flags remain visible,
+# and trailing commands or interpolations prevent this match.
+RECORDED_FAILURE = re.compile(
+    r"""(?:^|[\\/\s"'])state\.py["']?\s+--state(?:=|\s+)"""
+    r"""(?:"[^"\r\n]+"|'[^'\r\n]+'|[^\s"';&|<>]+)\s+set\s+--blocked(?:=|\s+)"""
+    r"""(?P<reason>"[\w.-]+\.py exit [124]:[^"\r\n$\x60]*(?<!\\)"|'[\w.-]+\.py exit [124]:[^'\r\n]*')\s*\Z""",
+    re.I,
+)
+
+
+def policy_input(payload: dict) -> dict:
+    """Remove the literal diagnostic from the parser's copy only."""
+    inputs = payload.get("tool_input") or {}
+    command = inputs.get("command")
+    match = RECORDED_FAILURE.search(command) if isinstance(command, str) else None
+    if not match:
+        return payload
+    checked = command[:match.start("reason")] + '"recorded failure"'
+    return {**payload, "tool_input": {**inputs, "command": checked}}
+
+
 def check_run_argument(command: str, run: Path) -> None:
     """Check the destination even if the CLI was named via a variable or -m."""
     matches = RUN_ARGUMENT.findall(command)
@@ -71,8 +94,11 @@ def main(handler: str) -> None:
         if not record:
             return
         run = Path(record["run_dir"])
+        shell = handler == "gate.py" and payload.get("tool_name") in ("Bash", "PowerShell")
+        if shell:
+            payload = policy_input(payload)
         hl.bind_session(payload, run)
-        if handler == "gate.py" and payload.get("tool_name") in ("Bash", "PowerShell"):
+        if shell:
             command = (payload.get("tool_input") or {}).get("command")
             if isinstance(command, str) and WAREHOUSE_CLI.search(command):
                 try:

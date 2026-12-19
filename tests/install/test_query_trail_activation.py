@@ -540,22 +540,90 @@ raise SystemExit(session.main())
                     self.hook("gate", tool, expected=code, command=f'{launcher} --run-dir "{variable}"')
                 del self.env["RUN"]
 
-    def test_warehouse_accepts_only_aliases_of_the_bound_run(self):
+    def run_alias(self, name, target):
         # A Windows directory junction works without Developer Mode.
-        alias = self.home / "run alias"
-        other = self.home / "other alias"
-        for folder, target in ((alias, self.a), (other, self.b)):
-            if os.name == "nt":
-                subprocess.run(
-                    ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                     "New-Item -ItemType Junction -Path $env:QT_ALIAS -Target $env:QT_TARGET "
-                     "-ErrorAction Stop | Out-Null"],
-                    env=dict(self.env, QT_ALIAS=str(folder), QT_TARGET=str(target)),
-                    capture_output=True, check=True, timeout=20,
-                )
-            else:
-                folder.symlink_to(target, target_is_directory=True)
-            self.assertTrue(folder.samefile(target))
+        folder = self.home / name
+        if os.name == "nt":
+            subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                 "New-Item -ItemType Junction -Path $env:QT_ALIAS -Target $env:QT_TARGET "
+                 "-ErrorAction Stop | Out-Null"],
+                env=dict(self.env, QT_ALIAS=str(folder), QT_TARGET=str(target)),
+                capture_output=True, check=True, timeout=20,
+            )
+        else:
+            folder.symlink_to(target, target_is_directory=True)
+        self.assertTrue(folder.samefile(target))
+        return folder
+
+    def test_edits_through_a_run_alias_keep_the_same_file_rules(self):
+        alias = self.run_alias("run alias", self.a)
+        other = self.run_alias("other alias", self.b)
+        nested = self.run_alias("runs/A/linked", self.b)
+        self.session("activate", alias)
+        self.hook("edit_guard", "Write", file_path=str(alias / "notes.md"))
+        self.hook("edit_guard", "Edit", cwd=alias, file_path="drafts/notes.md")
+        self.hook("edit_guard", "NotebookEdit", notebook_path=str(alias / "work.ipynb"))
+        for path in (alias / "run_state.json", other / "notes.md", self.b / "notes.md",
+                     nested / "notes.md", alias / "linked" / "notes.md"):
+            self.hook("edit_guard", "Write", expected=2, file_path=str(path))
+        patch = "*** Begin Patch\n*** Update File: notes.md\n*** Move to: "
+        for dest, code in (("draft.txt", 0), ("run_state.json", 2), (str(other / "notes.md"), 2)):
+            self.hook("edit_guard", "apply_patch", expected=code, cwd=alias,
+                      command=patch + dest + "\n*** End Patch")
+        self.session("deactivate")
+
+    def test_recording_uses_only_the_active_run_state(self):
+        script = SESSION.parent / "lib" / "state.py"
+        alias = self.run_alias("active alias", self.a)
+        wrong = self.run_alias("wrong alias", self.b)
+        for folder in (self.a, self.b):
+            path = folder / "run_state.json"
+            store_json(path, **{**read(path), "phase_status": "in_progress"})
+        untouched = (self.b / "run_state.json").read_bytes()
+        self.session("activate", alias)
+        reason = "preflight.py exit 2: cannot import google.cloud.bigquery"
+        for tool in ("Bash", "PowerShell"):
+            for folder, expected in ((self.a, 0), (alias, 0), (self.b, 2), (wrong, 2)):
+                with self.subTest(tool=tool, folder=folder.name):
+                    state = folder / "run_state.json"
+                    cmd = f'python "{script}" --state "{state}" set --blocked "{reason}"'
+                    self.hook("gate", tool, command=cmd, expected=expected)
+        # Test the actual CLI after shell expansion, without executing any warehouse script.
+        for folder, code in ((self.b, 2), (wrong, 2), (alias, 0)):
+            with self.subTest(actual=folder.name):
+                self.execute([script, "--state", folder / "run_state.json", "set", "--blocked", reason],
+                             expected=code)
+        self.assertEqual((self.b / "run_state.json").read_bytes(), untouched)
+        self.assertEqual(read(self.a / "run_state.json")["blocked_reason"], reason)
+        self.assertFalse(self.hook("stop_check"))
+        self.session("activate", self.a, sid="host-B")
+
+    def test_recording_a_literal_failure_is_not_a_warehouse_action(self):
+        self.session("activate", self.a)
+        state = SESSION.parent / "lib" / "state.py"
+        record = f'python "{state}" --state "{self.a / "run_state.json"}" set --blocked'
+        for tool in ("Bash", "PowerShell"):
+            for reason in ('"preflight.py exit 2: missing settings"', "'run_steps.py exit 4: quota'",
+                           '"preflight.py exit 2: cannot import google.cloud.bigquery"',
+                           "'run_steps.py exit 1: bq query failed'"):
+                with self.subTest(tool=tool, reason=reason):
+                    self.hook("gate", tool, command=f"{record} {reason}")
+            probe = f'python "{SESSION.parent / "preflight.py"}" --run-dir "{self.a}"'
+            self.hook("gate", tool, expected=2, command=probe)
+            self.hook("gate", tool, expected=2, command=f'{record} "preflight.py exit 2: x"; {probe}')
+            self.hook("gate", tool, expected=2, command=f'{record} "preflight.py exit 2: x"; bq query "SELECT 1"')
+            self.hook("gate", tool, expected=2, command=f'bq query "SELECT 1"; {record} "preflight.py exit 2: x"')
+            self.hook("gate", tool, expected=2,
+                      command=f'{record} "preflight.py exit 2: $(python run_steps.py)"')
+        self.hook("gate", "Bash", command=f'python "{SESSION}" check --run-dir "{self.a}"')
+        self.session("check", self.a)
+        self.hook("gate", "Bash", command=f'{record} "warehouse_jobs.py exit 1: config missing"')
+        self.session("deactivate")
+
+    def test_warehouse_accepts_only_aliases_of_the_bound_run(self):
+        alias = self.run_alias("run alias", self.a)
+        other = self.run_alias("other alias", self.b)
         self.session("activate", alias)
         self.hook("gate", "Bash", command=f'python "{SESSION}" check --run-dir "{alias}"')
         self.session("check", alias)

@@ -243,8 +243,8 @@ def require_checked(session_id: str, record: dict, *, expected: bytes) -> None:
             raise ScopeError("Run session.py check for this activation in a separate tool call first.")
 
 
-def check_warehouse_run(run_dir: Path) -> None:
-    """Recheck the actual CLI argument after shell expansion for an explicitly bound host."""
+def _bound_hosts():
+    """Yield only explicit bindings for the current host identifiers."""
     for key in ("CODEX_THREAD_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
         sid = os.environ.get(key)
         if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{1,180}", sid):
@@ -253,9 +253,27 @@ def check_warehouse_run(run_dir: Path) -> None:
         if snapshot is None:
             continue
         record = lookup(sid, snapshot=snapshot)
-        if not record or Path(record["run_dir"]) != run_dir.resolve():
+        if not record:
+            raise ScopeError("This is not the active run for the host session.")
+        yield sid, record, snapshot
+
+
+def check_warehouse_run(run_dir: Path) -> None:
+    """Recheck the actual CLI argument after shell expansion for an explicitly bound host."""
+    for sid, record, snapshot in _bound_hosts():
+        if Path(record["run_dir"]) != run_dir.resolve():
             raise ScopeError("This is not the active run for the host session.")
         require_checked(sid, record, expected=snapshot)
+
+
+def state_update_path(path: Path) -> Path:
+    """A failure may need recording before any query. It still belongs to this run."""
+    for _sid, record, _snapshot in _bound_hosts():
+        run = Path(record["run_dir"])
+        if not hl.same_state_file(path, run):
+            raise ScopeError("Use the active run's run_state.json for state.py set.")
+        path = run / "run_state.json"
+    return path
 
 
 def deactivate(session_id: str, *, expected: bytes | None = None) -> None:

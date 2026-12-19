@@ -337,6 +337,12 @@ def _cli(argv: Sequence[str]) -> int:
                 raise StateError(f"{path} already exists; a new run needs a new folder")
             write_state(path, new_state(a.run_id, a.level))
         else:
+            from lib import session_scope
+
+            try:
+                path = session_scope.state_update_path(path)
+            except (OSError, session_scope.ScopeError) as exc:
+                raise StateError(f"Query Trail session check failed ({exc}).") from exc
             _set(path, a)
     except RefusedError as exc:
         sys.stderr.write(f"REFUSED: {exc}\n")

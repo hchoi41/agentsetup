@@ -151,7 +151,11 @@ def main() -> None:
 
 
 def check_target(raw: str, cwd: str | None) -> None:
-    target = hl.resolve(str(raw), cwd)
+    for target in hl.edit_targets(str(raw), cwd):
+        check_path(target)
+
+
+def check_path(target: Path) -> None:
     active = hl.active_run()
     if active is not None and not hl.inside(target, active) and not hl.inside(target, hl.PLUGIN_ROOT / "tests"):
         hl.deny(f"{target.name} is outside the active run folder {active.name}; during a run only the run folder "

@@ -362,10 +362,16 @@ def check_script_state(cmd: str, cwd: str | None) -> str | None:
         if not t.lower().endswith(".py"):
             continue
         p = hl.resolve(t, cwd)
-        if not hl.inside(p, SCRIPTS):
-            continue
         name = p.name
         rest = toks[i + 1:]
+        # Check the visible state destination even when the plugin root is a
+        # shell variable. The CLI checks the expanded destination again.
+        if name == "state.py" and (hl.inside(p, SCRIPTS) or t.replace("\\", "/").endswith("/scripts/lib/state.py")):
+            if len(rest) >= 3 and rest[0] == "--state" and rest[2] == "set":
+                if not hl.bound_state_argument(rest[1], cwd):
+                    return "state.py: use the active run's absolute run_state.json path for --state"
+        if not hl.inside(p, SCRIPTS):
+            continue
         if name in NO_STATE_OK and (name != "state.py" or (rest[:1] and rest[0] in ("init", "activate", "deactivate",
                                                                                       "check", "show"))
                                     or "--state" in rest):

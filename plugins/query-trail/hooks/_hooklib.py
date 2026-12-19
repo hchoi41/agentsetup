@@ -97,19 +97,46 @@ def run_argument(value: str) -> str:
     return value
 
 
+def other_share(candidate: Path, active: Path) -> bool:
+    return candidate.drive.startswith("\\\\") and Path(candidate.anchor) != Path(active.anchor)
+
+
 def same_run(candidate: Path, active: Path) -> bool:
     """Match the folder captured at activation, including a local alias of it."""
     if _bound is None:
         # A legacy active_run.json may contain the original, unresolvable spelling.
         return norm(candidate) == norm(active)
     # Do not resolve an unrelated UNC share just to reject a command.
-    if candidate.drive.startswith("\\\\") and Path(candidate.anchor) != Path(active.anchor):
+    if other_share(candidate, active):
         return False
     try:
         # Only resolve the argument. The captured path is already canonical.
         return candidate.resolve(strict=True) == active
     except (OSError, RuntimeError, ValueError):
         return False
+
+
+def same_state_file(candidate: Path, run: Path) -> bool:
+    """The bound run has exactly one state file. Never follow a replacement at that path."""
+    if other_share(candidate, run):
+        return False
+    try:
+        return candidate.resolve(strict=True) == run / "run_state.json"
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def bound_state_argument(value: str, cwd: str | None) -> bool:
+    if _bound is None:
+        return True
+    path = Path(value)
+    parent = run_argument(str(path.parent))
+    if not parent:
+        return False
+    path = Path(parent) / path.name
+    if not path.is_absolute():
+        path = Path(cwd or Path.cwd()) / path
+    return same_state_file(path, _bound[1])
 
 
 def resolve(path: str, cwd: str | None) -> Path:
@@ -129,6 +156,34 @@ def inside(child: Path, parent: Path) -> bool:
     """True when `child` is `parent` or below it."""
     c, p = norm(child), norm(parent)
     return c == p or p in c.parents
+
+
+def edit_targets(raw: str, cwd: str | None) -> tuple[Path, ...]:
+    """Check the requested name and its destination under the same run rules."""
+    name = resolve(raw, cwd)
+    if _bound is None:
+        return (name,)
+    active = _bound[1]
+    requested = Path(raw)
+    if not requested.is_absolute():
+        requested = Path(cwd or Path.cwd()) / requested
+    if other_share(requested, active):
+        deny("The edit targets a different share from the active run.")
+    try:
+        # Allow new files while resolving existing directory links.
+        physical = requested.resolve()
+    except (OSError, RuntimeError, ValueError):
+        deny("Cannot resolve the edit destination during a Query Trail run.")
+    if physical == name:
+        return (name,)
+    if inside(physical, active) and not inside(name, active):
+        for parent in name.parents:
+            if same_run(parent, active):
+                name = active / name.relative_to(parent)
+                break
+    # Keep both checks. A link cannot rename a protected file to notes.md,
+    # nor can it make a protected name writable by pointing at notes.md.
+    return (physical, name)
 
 
 def run_root_of(path: Path) -> Path | None:
