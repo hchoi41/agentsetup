@@ -30,9 +30,10 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from typing import Any, Sequence
+from typing import TYPE_CHECKING, Any, Sequence
 
-import duckdb
+if TYPE_CHECKING:
+    import duckdb
 
 from lib.exit_codes import CheckFailedError, RefusedError
 
@@ -293,6 +294,9 @@ def write_query_csv(con: duckdb.DuckDBPyConnection, sql: str, csv_path: Path,
 
 def write_arrow_csv(table: Any, csv_path: Path, expected_rows: int | None = None) -> Sidecar:
     """Write a pyarrow Table (for example a streamed BigQuery result) through DuckDB COPY."""
+    # The JSON helpers must also work when a missing database engine is the error being recorded.
+    import duckdb
+
     con = duckdb.connect()
     try:
         con.register("qt_arrow_in", table)

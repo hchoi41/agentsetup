@@ -589,10 +589,10 @@ raise SystemExit(session.main())
                     state = folder / "run_state.json"
                     cmd = f'python "{script}" --state "{state}" set --blocked "{reason}"'
                     self.hook("gate", tool, command=cmd, expected=expected)
-        # Test the actual CLI after shell expansion, without executing any warehouse script.
+        # Record errors even when the database engine cannot load. -S excludes site packages.
         for folder, code in ((self.b, 2), (wrong, 2), (alias, 0)):
             with self.subTest(actual=folder.name):
-                self.execute([script, "--state", folder / "run_state.json", "set", "--blocked", reason],
+                self.execute(["-S", script, "--state", folder / "run_state.json", "set", "--blocked", reason],
                              expected=code)
         self.assertEqual((self.b / "run_state.json").read_bytes(), untouched)
         self.assertEqual(read(self.a / "run_state.json")["blocked_reason"], reason)
