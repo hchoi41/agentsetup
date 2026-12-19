@@ -1,0 +1,13 @@
+{
+  "check": "rebate",
+  "claim": "The quarter's distributor rebate is USD 2,000.",
+  "origin": "Analyst memo",
+  "metric": "Net rebate",
+  "scope": "Distributor N · Q2",
+  "as_of": "2026-06-30",
+  "unit": "USD",
+  "asserted": "2000.00",
+  "source_ref": "Q2 sales and returns ledger and contract table row RB",
+  "source_sha256": "7936f8c789fc092967d56c9ba29d63ef3ed3b59e397d17a5a6463252b2fedd45",
+  "period_from": "2026-04-01"
+}

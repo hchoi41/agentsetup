@@ -1,0 +1,241 @@
+{
+  "rules": [
+    {
+      "id": "MX",
+      "version": "2",
+      "metric": "Translation movement",
+      "scope": "Open USD trade receivables",
+      "from": "2026-01-01",
+      "through": "2026-12-31",
+      "status": "approved",
+      "origin": "Independent example register MX",
+      "authority": "Accounting policy office",
+      "reference": "MX §4",
+      "definition": "Apply current minus prior closing rate to open principal only. Both collections reduce the balance. No other movements.",
+      "exceptions": [],
+      "units": {
+        "opening": "USD",
+        "receipt_1": "USD",
+        "receipt_2": "USD",
+        "prior": "KRW/USD",
+        "close": "KRW/USD"
+      },
+      "exclude": {},
+      "formula": {
+        "op": "apply_rate",
+        "args": [
+          {
+            "op": "subtract",
+            "args": [
+              "opening",
+              {
+                "op": "sum",
+                "args": [
+                  "receipt_1",
+                  "receipt_2"
+                ]
+              }
+            ]
+          },
+          {
+            "op": "subtract",
+            "args": [
+              "close",
+              "prior"
+            ]
+          }
+        ]
+      },
+      "test": {
+        "op": "reported",
+        "places": 0,
+        "rounding": "half_up"
+      }
+    },
+    {
+      "id": "W18",
+      "version": "2",
+      "metric": "Net conversion lift",
+      "scope": "Internal pilot W18",
+      "from": "2026-01-01",
+      "through": "2026-12-31",
+      "status": "approved",
+      "origin": "Independent example register W18",
+      "authority": "Pilot governance group",
+      "reference": "W18 §4",
+      "definition": "East's change in conversion percentage minus West's change, unweighted. Compare the exact difference to zero.",
+      "exceptions": [],
+      "units": {
+        "east_before_y": "people",
+        "east_before_n": "people",
+        "east_after_y": "people",
+        "east_after_n": "people",
+        "west_before_y": "people",
+        "west_before_n": "people",
+        "west_after_y": "people",
+        "west_after_n": "people"
+      },
+      "exclude": {},
+      "formula": {
+        "op": "subtract",
+        "args": [
+          {
+            "op": "pp",
+            "args": [
+              {
+                "op": "share_pct",
+                "args": [
+                  "east_after_y",
+                  "east_after_n"
+                ]
+              },
+              {
+                "op": "share_pct",
+                "args": [
+                  "east_before_y",
+                  "east_before_n"
+                ]
+              }
+            ]
+          },
+          {
+            "op": "pp",
+            "args": [
+              {
+                "op": "share_pct",
+                "args": [
+                  "west_after_y",
+                  "west_after_n"
+                ]
+              },
+              {
+                "op": "share_pct",
+                "args": [
+                  "west_before_y",
+                  "west_before_n"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "test": {
+        "op": "gt",
+        "value": "0"
+      }
+    },
+    {
+      "id": "RB",
+      "version": "2",
+      "metric": "Net rebate",
+      "scope": "Distributor N · Q2",
+      "from": "2026-01-01",
+      "through": "2026-12-31",
+      "status": "approved",
+      "origin": "Independent example register RB",
+      "authority": "Commercial policy office",
+      "reference": "RB §4",
+      "definition": "Deduct verified returns from quarterly sales. Multiply eligible sales by the contract factor of 0.02.",
+      "exceptions": [],
+      "units": {
+        "sales": "USD",
+        "returns": "USD",
+        "factor": "1"
+      },
+      "exclude": {},
+      "formula": {
+        "op": "multiply",
+        "args": [
+          {
+            "op": "subtract",
+            "args": [
+              "sales",
+              "returns"
+            ]
+          },
+          "factor"
+        ]
+      },
+      "test": {
+        "op": "reported",
+        "places": 2,
+        "rounding": "half_even"
+      },
+      "constants": {
+        "factor": "0.02"
+      }
+    },
+    {
+      "id": "B18",
+      "version": "1",
+      "metric": "Net conversion lift",
+      "scope": "Board report W18",
+      "from": "2026-01-01",
+      "through": "2026-12-31",
+      "status": "approved",
+      "origin": "Independent example register B18",
+      "authority": "Board reporting office",
+      "reference": "Board brief B18 §2",
+      "definition": "Board only. Report East change less West change. This brief does not authorize an internal pilot decision.",
+      "exceptions": [],
+      "units": {
+        "east_before_y": "people",
+        "east_before_n": "people",
+        "east_after_y": "people",
+        "east_after_n": "people",
+        "west_before_y": "people",
+        "west_before_n": "people",
+        "west_after_y": "people",
+        "west_after_n": "people"
+      },
+      "exclude": {},
+      "formula": {
+        "op": "subtract",
+        "args": [
+          {
+            "op": "pp",
+            "args": [
+              {
+                "op": "share_pct",
+                "args": [
+                  "east_after_y",
+                  "east_after_n"
+                ]
+              },
+              {
+                "op": "share_pct",
+                "args": [
+                  "east_before_y",
+                  "east_before_n"
+                ]
+              }
+            ]
+          },
+          {
+            "op": "pp",
+            "args": [
+              {
+                "op": "share_pct",
+                "args": [
+                  "west_after_y",
+                  "west_after_n"
+                ]
+              },
+              {
+                "op": "share_pct",
+                "args": [
+                  "west_before_y",
+                  "west_before_n"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "test": {
+        "op": "gt",
+        "value": "0"
+      }
+    }
+  ]
+}

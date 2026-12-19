@@ -602,6 +602,11 @@
       "src": "AGENTS_SETUP/crystal-clear",
       "dest": "plugins/crystal-clear",
       "mode": "tree"
+    },
+    {
+      "src": "AGENTS_SETUP/fool-proof-reader",
+      "dest": "plugins/fool-proof-reader",
+      "mode": "tree"
     }
   ],
   "exclude_always": [

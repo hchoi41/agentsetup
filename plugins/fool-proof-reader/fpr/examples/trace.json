@@ -1,0 +1,50 @@
+{
+  "case": "copy-demo",
+  "version": "1",
+  "order": [
+    "copy"
+  ],
+  "steps": [
+    {
+      "step": "copy",
+      "input": 8,
+      "state": {},
+      "rule": "Exact copy",
+      "expected": 8,
+      "actual": 7
+    }
+  ],
+  "replays": [
+    {
+      "step": "copy",
+      "input": 8,
+      "state": {},
+      "rule": "Exact copy",
+      "expected": 8,
+      "actual": 7,
+      "attempt": "0"
+    },
+    {
+      "step": "copy",
+      "input": 8,
+      "state": {},
+      "rule": "Exact copy",
+      "expected": 8,
+      "actual": 7,
+      "attempt": "1"
+    },
+    {
+      "step": "copy",
+      "input": 8,
+      "state": {},
+      "rule": "Exact copy",
+      "expected": 8,
+      "actual": 7,
+      "attempt": "2"
+    }
+  ],
+  "final": {
+    "expected": 8,
+    "actual": 7
+  }
+}

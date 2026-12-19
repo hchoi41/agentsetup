@@ -1,0 +1,6 @@
+id,amount,unit,label,exclude_reason
+A,100,USD,Hardware,
+B,20,USD,Service,
+C,-20,USD,Return,
+D,20,USD,Shipping,
+E,7,USD,Test,Training order excluded under demo rule R1

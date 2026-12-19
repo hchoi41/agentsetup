@@ -1,0 +1,61 @@
+{
+  "claim": "The month-end translation movement on the open receivable is +₩4,200,000.",
+  "scope": "Trade receivables · 31 March 2026 · open principal only",
+  "checks": [
+    {
+      "id": "basis",
+      "question": "Which balance and rates does the approved policy require?",
+      "criterion": "Use the open USD principal and the two closing KRW/USD rates under MX §4.",
+      "evidence": [
+        [
+          "policy"
+        ]
+      ]
+    },
+    {
+      "id": "principal",
+      "question": "Which USD principal was still open?",
+      "criterion": "Bridge the opening balance through amounts collected, reversals and other movements.",
+      "evidence": [
+        [
+          "opening",
+          "collections",
+          "other_movements"
+        ],
+        [
+          "reconciled_rollforward"
+        ]
+      ],
+      "after": [
+        "basis"
+      ]
+    },
+    {
+      "id": "rates",
+      "question": "How much did the closing rate move?",
+      "criterion": "Current less prior closing KRW per USD, with matching periods and sign.",
+      "evidence": [
+        [
+          "treasury"
+        ]
+      ],
+      "after": [
+        "basis"
+      ]
+    },
+    {
+      "id": "fx",
+      "question": "Is the claimed movement correct?",
+      "criterion": "Open principal × rate change equals the reported amount after whole-won rounding.",
+      "evidence": [
+        [
+          "posting"
+        ]
+      ],
+      "after": [
+        "principal",
+        "rates"
+      ]
+    }
+  ]
+}

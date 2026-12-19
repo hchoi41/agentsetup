@@ -1,0 +1,114 @@
+{
+  "schema": "passages-1",
+  "plan_sha256": "8ac2af1bba73df1749b4e7f67da5bf17ee5e1329ba4e356c3223af7af8964744",
+  "sources": {
+    "activity": {
+      "file": "close-activity.csv",
+      "sha256": "6dfbff58609052f6b87e73658e685430b92d1bbc03448f593e5512da29712fda"
+    },
+    "procedure": {
+      "file": "close-procedure.md",
+      "sha256": "500d367bfd1a98ff859a4d431fb49fb80a2ee9be98a147945d7fc9f29ed97105"
+    }
+  },
+  "citations": [
+    {
+      "target": "claim:authority",
+      "source": "procedure",
+      "quote": "Approved section 4, effective for account 2290 through this close.",
+      "role": "support",
+      "line": 3
+    },
+    {
+      "target": "claim:authority",
+      "source": "procedure",
+      "quote": "The open balance includes all signed movements with a value date on or before 31 October 2026.",
+      "role": "support",
+      "line": 4
+    },
+    {
+      "target": "claim:authority",
+      "source": "procedure",
+      "quote": "Use the booked and closing rates in the complete activity register. Each rate is per 100 foreign units.",
+      "role": "support",
+      "line": 5
+    },
+    {
+      "target": "claim:authority",
+      "source": "procedure",
+      "quote": "A positive loss on a receivable equals open units times booked less closing rate divided by 100.",
+      "role": "support",
+      "line": 6
+    },
+    {
+      "target": "claim:authority",
+      "source": "procedure",
+      "quote": "The supplied activity register covers all movements of account 2290 from its zero opening balance through 1 November 2026.",
+      "role": "support",
+      "line": 7
+    },
+    {
+      "target": "claim:balance",
+      "source": "activity",
+      "quote": "I1,issue,2026-10-03,50000,96,95,2290",
+      "role": "support",
+      "line": 2
+    },
+    {
+      "target": "claim:balance",
+      "source": "activity",
+      "quote": "I2,issue,2026-10-04,40000,96,95,2290",
+      "role": "support",
+      "line": 3
+    },
+    {
+      "target": "claim:balance",
+      "source": "activity",
+      "quote": "I3,issue,2026-10-05,35000,96,95,2290",
+      "role": "support",
+      "line": 4
+    },
+    {
+      "target": "claim:balance",
+      "source": "activity",
+      "quote": "I3,reversal,2026-10-28,-35000,96,95,2290",
+      "role": "support",
+      "line": 5
+    },
+    {
+      "target": "claim:balance",
+      "source": "activity",
+      "quote": "I1,receipt,2026-10-30,-20000,96,95,2290",
+      "role": "support",
+      "line": 6
+    },
+    {
+      "target": "claim:balance",
+      "source": "activity",
+      "quote": "I2,receipt,2026-11-01,-40000,96,95,2290",
+      "role": "support",
+      "line": 7
+    },
+    {
+      "target": "claim:value",
+      "source": "activity",
+      "quote": "invoice,event,value_date,units,booked_per_100,closing_per_100,account",
+      "role": "support",
+      "line": 1
+    },
+    {
+      "target": "claim:value",
+      "source": "activity",
+      "quote": "I1,issue,2026-10-03,50000,96,95,2290",
+      "role": "support",
+      "line": 2
+    },
+    {
+      "target": "claim:value",
+      "source": "activity",
+      "quote": "I2,issue,2026-10-04,40000,96,95,2290",
+      "role": "support",
+      "line": 3
+    }
+  ]
+}

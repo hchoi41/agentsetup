@@ -1,0 +1,5 @@
+depot,local_id,revision,date,value,unit
+D-A,47,r3,2026-05-02,620,UTC_minute_of_day
+D-B,47,r3,2026-05-02,659,UTC_minute_of_day
+D-A,47,r4,2026-05-02,639,UTC_minute_of_day
+D-B,48,r3,2026-05-02,629,UTC_minute_of_day

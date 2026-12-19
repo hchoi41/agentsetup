@@ -1,0 +1,702 @@
+{
+  "a": "Source",
+  "b": "Report",
+  "question": "Do equal totals mean every order appears exactly once?",
+  "scope": "Synthetic orders under rule R1. Include A through D once each. Exclude training order E. Use signed USD amounts.",
+  "coverage": "The two complete demo files support checks of IDs, labels, amounts and scope. Neither gives a business date.",
+  "metrics": [
+    {
+      "id": "O01",
+      "groups": [
+        "Order coverage"
+      ],
+      "metric": "Rows included",
+      "unit": "rows",
+      "kind": "number",
+      "definition": "All in-scope rows, counting repeats.",
+      "a": 4,
+      "b": 4,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "O02",
+      "groups": [
+        "Order coverage"
+      ],
+      "metric": "Distinct IDs",
+      "unit": "IDs",
+      "kind": "number",
+      "definition": "Different order identifiers after the R1 exclusion.",
+      "a": 4,
+      "b": 3,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "O03",
+      "groups": [
+        "Order coverage"
+      ],
+      "metric": "Expected IDs covered",
+      "unit": "%",
+      "kind": "rate",
+      "definition": "Expected IDs present at least once divided by the four expected IDs.",
+      "a": 1.0,
+      "b": 0.75,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "O04",
+      "groups": [
+        "Order coverage"
+      ],
+      "metric": "Exactly once",
+      "unit": "%",
+      "kind": "rate",
+      "definition": "Expected IDs with exactly one row divided by the four expected IDs.",
+      "a": 1.0,
+      "b": 0.5,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5",
+      "note": "R1 requires each order A–D once."
+    },
+    {
+      "id": "O05",
+      "groups": [
+        "Order coverage",
+        "Exceptions"
+      ],
+      "metric": "Missing order IDs",
+      "unit": "IDs",
+      "kind": "text",
+      "definition": "IDs in the R1 list that do not appear.",
+      "a": "None",
+      "b": "D",
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "O06",
+      "groups": [
+        "Order coverage",
+        "Exceptions"
+      ],
+      "metric": "Repeated order IDs",
+      "unit": "IDs",
+      "kind": "text",
+      "definition": "IDs with multiple rows in this snapshot.",
+      "a": "None",
+      "b": "B",
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "O07",
+      "groups": [
+        "Order coverage",
+        "Exceptions"
+      ],
+      "metric": "Extra copies",
+      "unit": "rows",
+      "kind": "number",
+      "definition": "Sum of rows beyond the first occurrence of each ID.",
+      "a": 0,
+      "b": 1,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "O08",
+      "groups": [
+        "Order coverage",
+        "Exceptions"
+      ],
+      "metric": "Unexpected IDs",
+      "unit": "IDs",
+      "kind": "number",
+      "definition": "Number of distinct identifiers outside A–D.",
+      "a": 0,
+      "b": 0,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "V01",
+      "groups": [
+        "Amounts",
+        "Totals"
+      ],
+      "metric": "Net amount",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Sum of signed amounts in scope.",
+      "a": 120,
+      "b": 120,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5",
+      "note": "Net totals alone cannot establish complete coverage."
+    },
+    {
+      "id": "V02",
+      "groups": [
+        "Amounts",
+        "Totals"
+      ],
+      "metric": "Positive amounts",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Sum of the positive entries.",
+      "a": 140,
+      "b": 140,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "V03",
+      "groups": [
+        "Amounts",
+        "Totals"
+      ],
+      "metric": "Negative amounts",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Sum of the negative entries, retaining the sign.",
+      "a": -20,
+      "b": -20,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "V04",
+      "groups": [
+        "Amounts",
+        "Totals"
+      ],
+      "metric": "Absolute amounts",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Sum of absolute values, without netting.",
+      "a": 160,
+      "b": 160,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "V05",
+      "groups": [
+        "Amounts",
+        "Distribution"
+      ],
+      "metric": "Mean row amount",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Mean signed amount across included rows.",
+      "a": 30,
+      "b": 30,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "V06",
+      "groups": [
+        "Amounts",
+        "Distribution"
+      ],
+      "metric": "Median row amount",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Median signed amount across included rows.",
+      "a": 20.0,
+      "b": 20.0,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "V07",
+      "groups": [
+        "Amounts",
+        "Distribution"
+      ],
+      "metric": "Smallest row amount",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Smallest signed amount across included rows.",
+      "a": -20,
+      "b": -20,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "V08",
+      "groups": [
+        "Amounts",
+        "Distribution"
+      ],
+      "metric": "Largest row amount",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Largest signed amount across included rows.",
+      "a": 100,
+      "b": 100,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "M01",
+      "groups": [
+        "Amounts",
+        "Composition"
+      ],
+      "metric": "Hardware share",
+      "unit": "%",
+      "kind": "rate",
+      "definition": "Absolute amount labelled Hardware divided by total absolute amount. An absent label contributes zero.",
+      "a": 0.625,
+      "b": 0.625,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "M02",
+      "groups": [
+        "Amounts",
+        "Composition"
+      ],
+      "metric": "Service share",
+      "unit": "%",
+      "kind": "rate",
+      "definition": "Absolute amount labelled Service divided by total absolute amount. An absent label contributes zero.",
+      "a": 0.125,
+      "b": 0.25,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "M03",
+      "groups": [
+        "Amounts",
+        "Composition"
+      ],
+      "metric": "Shipping share",
+      "unit": "%",
+      "kind": "rate",
+      "definition": "Absolute amount labelled Shipping divided by total absolute amount. An absent label contributes zero.",
+      "a": 0.125,
+      "b": 0.0,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "M04",
+      "groups": [
+        "Amounts",
+        "Composition"
+      ],
+      "metric": "Return share",
+      "unit": "%",
+      "kind": "rate",
+      "definition": "Absolute amount labelled Return divided by total absolute amount. An absent label contributes zero.",
+      "a": 0.125,
+      "b": 0.125,
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "B01",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Equal charges of USD 20",
+        "Order B · Service",
+        "Records"
+      ],
+      "metric": "Occurrences",
+      "unit": "rows",
+      "kind": "number",
+      "definition": "Count of order B rows in the complete snapshot.",
+      "a": 1,
+      "b": 2,
+      "basis": "Aligned",
+      "source_a": "source.csv row 3",
+      "source_b": "report.csv rows 3, 4"
+    },
+    {
+      "id": "B02",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Equal charges of USD 20",
+        "Order B · Service",
+        "Records"
+      ],
+      "metric": "Observed label",
+      "unit": "label",
+      "kind": "text",
+      "definition": "Distinct labels on rows for order B.",
+      "a": "Service",
+      "b": "Service",
+      "basis": "Aligned",
+      "source_a": "source.csv row 3",
+      "source_b": "report.csv rows 3, 4"
+    },
+    {
+      "id": "B03",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Equal charges of USD 20",
+        "Order B · Service",
+        "Amounts"
+      ],
+      "metric": "Amount per row",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Signed amount on each row for order B.",
+      "a": 20,
+      "b": 20,
+      "basis": "Aligned",
+      "source_a": "source.csv row 3",
+      "source_b": "report.csv rows 3, 4"
+    },
+    {
+      "id": "B04",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Equal charges of USD 20",
+        "Order B · Service",
+        "Amounts"
+      ],
+      "metric": "Net contribution",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Sum of all amounts for order B. An absent order contributes zero to this file.",
+      "a": 20,
+      "b": 40,
+      "basis": "Aligned",
+      "source_a": "source.csv row 3",
+      "source_b": "report.csv rows 3, 4"
+    },
+    {
+      "id": "D01",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Equal charges of USD 20",
+        "Order D · Shipping",
+        "Records"
+      ],
+      "metric": "Occurrences",
+      "unit": "rows",
+      "kind": "number",
+      "definition": "Count of order D rows in the complete snapshot.",
+      "a": 1,
+      "b": 0,
+      "basis": "Aligned",
+      "source_a": "source.csv row 5",
+      "source_b": "report.csv rows 2–5, no D"
+    },
+    {
+      "id": "D02",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Equal charges of USD 20",
+        "Order D · Shipping",
+        "Records"
+      ],
+      "metric": "Observed label",
+      "unit": "label",
+      "kind": "text",
+      "definition": "Distinct labels on rows for order D.",
+      "a": "Shipping",
+      "b": "N/A",
+      "basis": "Aligned",
+      "source_a": "source.csv row 5",
+      "source_b": "report.csv rows 2–5, no D",
+      "note": "No row exists for this ID."
+    },
+    {
+      "id": "D03",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Equal charges of USD 20",
+        "Order D · Shipping",
+        "Amounts"
+      ],
+      "metric": "Amount per row",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Signed amount on each row for order D.",
+      "a": 20,
+      "b": "N/A",
+      "basis": "Aligned",
+      "source_a": "source.csv row 5",
+      "source_b": "report.csv rows 2–5, no D",
+      "note": "No row exists for this ID."
+    },
+    {
+      "id": "D04",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Equal charges of USD 20",
+        "Order D · Shipping",
+        "Amounts"
+      ],
+      "metric": "Net contribution",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Sum of all amounts for order D. An absent order contributes zero to this file.",
+      "a": 20,
+      "b": 0,
+      "basis": "Aligned",
+      "source_a": "source.csv row 5",
+      "source_b": "report.csv rows 2–5, no D"
+    },
+    {
+      "id": "A01",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Order A · Hardware",
+        "Records"
+      ],
+      "metric": "Occurrences",
+      "unit": "rows",
+      "kind": "number",
+      "definition": "Count of order A rows in the complete snapshot.",
+      "a": 1,
+      "b": 1,
+      "basis": "Aligned",
+      "source_a": "source.csv row 2",
+      "source_b": "report.csv row 2"
+    },
+    {
+      "id": "A02",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Order A · Hardware",
+        "Records"
+      ],
+      "metric": "Observed label",
+      "unit": "label",
+      "kind": "text",
+      "definition": "Distinct labels on rows for order A.",
+      "a": "Hardware",
+      "b": "Hardware",
+      "basis": "Aligned",
+      "source_a": "source.csv row 2",
+      "source_b": "report.csv row 2"
+    },
+    {
+      "id": "A03",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Order A · Hardware",
+        "Amounts"
+      ],
+      "metric": "Amount per row",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Signed amount on each row for order A.",
+      "a": 100,
+      "b": 100,
+      "basis": "Aligned",
+      "source_a": "source.csv row 2",
+      "source_b": "report.csv row 2"
+    },
+    {
+      "id": "A04",
+      "groups": [
+        "By reference order",
+        "Charges",
+        "Order A · Hardware",
+        "Amounts"
+      ],
+      "metric": "Net contribution",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Sum of all amounts for order A. An absent order contributes zero to this file.",
+      "a": 100,
+      "b": 100,
+      "basis": "Aligned",
+      "source_a": "source.csv row 2",
+      "source_b": "report.csv row 2"
+    },
+    {
+      "id": "C01",
+      "groups": [
+        "By reference order",
+        "Returns",
+        "Order C · Return",
+        "Records"
+      ],
+      "metric": "Occurrences",
+      "unit": "rows",
+      "kind": "number",
+      "definition": "Count of order C rows in the complete snapshot.",
+      "a": 1,
+      "b": 1,
+      "basis": "Aligned",
+      "source_a": "source.csv row 4",
+      "source_b": "report.csv row 5"
+    },
+    {
+      "id": "C02",
+      "groups": [
+        "By reference order",
+        "Returns",
+        "Order C · Return",
+        "Records"
+      ],
+      "metric": "Observed label",
+      "unit": "label",
+      "kind": "text",
+      "definition": "Distinct labels on rows for order C.",
+      "a": "Return",
+      "b": "Return",
+      "basis": "Aligned",
+      "source_a": "source.csv row 4",
+      "source_b": "report.csv row 5"
+    },
+    {
+      "id": "C03",
+      "groups": [
+        "By reference order",
+        "Returns",
+        "Order C · Return",
+        "Amounts"
+      ],
+      "metric": "Amount per row",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Signed amount on each row for order C.",
+      "a": -20,
+      "b": -20,
+      "basis": "Aligned",
+      "source_a": "source.csv row 4",
+      "source_b": "report.csv row 5"
+    },
+    {
+      "id": "C04",
+      "groups": [
+        "By reference order",
+        "Returns",
+        "Order C · Return",
+        "Amounts"
+      ],
+      "metric": "Net contribution",
+      "unit": "USD",
+      "kind": "number",
+      "definition": "Sum of all amounts for order C. An absent order contributes zero to this file.",
+      "a": -20,
+      "b": -20,
+      "basis": "Aligned",
+      "source_a": "source.csv row 4",
+      "source_b": "report.csv row 5"
+    },
+    {
+      "id": "S01",
+      "groups": [
+        "Evidence and scope"
+      ],
+      "metric": "Currency",
+      "unit": "code",
+      "kind": "text",
+      "definition": "Distinct currency codes present on included rows.",
+      "a": "USD",
+      "b": "USD",
+      "basis": "Aligned",
+      "source_a": "source.csv rows 2–5",
+      "source_b": "report.csv rows 2–5"
+    },
+    {
+      "id": "S02",
+      "groups": [
+        "Evidence and scope"
+      ],
+      "metric": "Exclusion field present",
+      "unit": "yes / no",
+      "kind": "text",
+      "definition": "Does the header supply an exclusion reason field?",
+      "a": "Yes",
+      "b": "No",
+      "basis": "Aligned",
+      "source_a": "source.csv row 1",
+      "source_b": "report.csv row 1"
+    },
+    {
+      "id": "S03",
+      "groups": [
+        "Evidence and scope"
+      ],
+      "metric": "Rows before exclusions",
+      "unit": "rows",
+      "kind": "number",
+      "definition": "Total data lines as received, before applying R1.",
+      "a": 5,
+      "b": 4,
+      "basis": "Review",
+      "source_a": "source.csv rows 2–6",
+      "source_b": "report.csv rows 2–5",
+      "note": "Only the source includes the training order E. Align scope first."
+    },
+    {
+      "id": "S04",
+      "groups": [
+        "Evidence and scope"
+      ],
+      "metric": "Snapshot date",
+      "unit": "date",
+      "kind": "text",
+      "definition": "Business date of the supplied extract.",
+      "a": null,
+      "b": null,
+      "basis": "Aligned",
+      "source_a": "No date in source.csv",
+      "source_b": "No date in report.csv",
+      "note": "A reporting date would require additional evidence."
+    },
+    {
+      "id": "S05",
+      "groups": [
+        "Evidence and scope"
+      ],
+      "metric": "Training order in scope",
+      "unit": "rows",
+      "kind": "number",
+      "definition": "Number of rows for order E after applying rule R1.",
+      "a": 0,
+      "b": 0,
+      "basis": "Aligned",
+      "source_a": "source.csv row 6, R1",
+      "source_b": "report.csv rows 2–5"
+    }
+  ]
+}

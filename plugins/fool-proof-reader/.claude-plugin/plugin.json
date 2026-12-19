@@ -1,0 +1,22 @@
+{
+  "name": "fool-proof-reader",
+  "version": "0.6.0",
+  "description": "Choose what to verify, check governing rules and evidence, trace conclusions to source records, and inspect the calculations in Excel and R.",
+  "keywords": [
+    "analysis",
+    "verification",
+    "reproducibility",
+    "reconciliation",
+    "evidence",
+    "comparison",
+    "xlsx",
+    "claim-decomposition",
+    "rule-verification",
+    "evidence-coverage",
+    "rule-applicability",
+    "r"
+  ],
+  "author": {
+    "name": "Fool-proof-reader contributors"
+  }
+}

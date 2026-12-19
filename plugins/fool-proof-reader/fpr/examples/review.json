@@ -1,0 +1,110 @@
+{
+  "claim": {
+    "metric": "R1 net orders",
+    "reported": "120",
+    "unit": "USD"
+  },
+  "calculation": {
+    "source_sha256": "441b31638fc7be85cff7feab36ac150a456e5a90a63e6217424faee852e84b67",
+    "rule": "R1. Include A to D once and exclude the training order.",
+    "formula": {
+      "op": "sum",
+      "args": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ]
+    },
+    "crosscheck": {
+      "op": "sum",
+      "args": [
+        {
+          "op": "sum",
+          "args": [
+            "A",
+            "B",
+            "D"
+          ]
+        },
+        "C"
+      ]
+    },
+    "places": 2,
+    "rounding": "half_up",
+    "exclude": {
+      "E": "Training order excluded under demo rule R1"
+    }
+  },
+  "scope": "Four included orders under demo rule R1. The correctness of report labels is a separate claim.",
+  "rigor": "standard",
+  "resources": "One analyst, supplied local files, no live systems.",
+  "required": [
+    "document",
+    "data",
+    "independent"
+  ],
+  "proxy": {
+    "indicator": "Local copy available",
+    "rationale": "Cheap to inspect first",
+    "limit": "Cannot establish the contents of a live ERP."
+  },
+  "checks": [
+    {
+      "method": "document",
+      "status": "support",
+      "origin": "demo-brief",
+      "source": "README.md / Demo rule R1",
+      "result": "R1 includes A through D and excludes E. See the control value in the brief.",
+      "reason": "Defines the snapshot and benchmark."
+    },
+    {
+      "method": "data",
+      "channel": "database",
+      "status": "unavailable",
+      "reason": "No database connection in this exercise."
+    },
+    {
+      "method": "data",
+      "channel": "erp",
+      "status": "skip",
+      "reason": "The claim covers the fixture only."
+    },
+    {
+      "method": "data",
+      "channel": "local",
+      "origin": "demo-rows",
+      "source": "fpr/examples/source.csv rows A to D",
+      "reason": "Signed row values in scope.",
+      "computed": "formula"
+    },
+    {
+      "method": "owner",
+      "status": "skip",
+      "reason": "The synthetic case contains no undocumented human intervention."
+    },
+    {
+      "method": "logic",
+      "status": "support",
+      "origin": "demo-rows",
+      "source": "fpr/examples/source.csv rows A to D",
+      "result": "Negative C reduces gross to net.",
+      "reason": "Tests the sign convention."
+    },
+    {
+      "method": "independent",
+      "origin": "demo-rows",
+      "source": "fpr/examples/source.csv positive and negative partitions",
+      "reason": "Different calculation using the same source. No new source independence.",
+      "computed": "crosscheck"
+    },
+    {
+      "method": "simulation",
+      "status": "skip",
+      "reason": "This claim describes a fixed snapshot."
+    }
+  ],
+  "required_channels": [
+    "local"
+  ]
+}

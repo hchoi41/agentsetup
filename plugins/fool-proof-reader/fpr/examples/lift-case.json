@@ -1,0 +1,12 @@
+{
+  "check": "lift",
+  "claim": "Net conversion lift is strictly positive.",
+  "origin": "Analyst memo",
+  "metric": "Net conversion lift",
+  "scope": "Internal pilot W18",
+  "as_of": "2026-05-01",
+  "unit": "pp",
+  "asserted": true,
+  "source_ref": "Pilot log, W18, original before and after counts",
+  "source_sha256": "ffeeed376d79b67763d7cd2c1fc63cebd34fca09cc2cd1cd78ad1adac0235ef1"
+}

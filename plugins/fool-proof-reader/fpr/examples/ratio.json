@@ -1,0 +1,27 @@
+{
+  "claim": {
+    "metric": "Share approved among decided claims",
+    "reported": "63.64",
+    "unit": "%"
+  },
+  "calculation": {
+    "source_sha256": "a961417c6124d8d0e787ebcf5db2c9be32dfb9578e8a38f07db0ac014ce9772d",
+    "rule": "Approved divided by all decided claims, synthetic snapshot.",
+    "formula": {
+      "op": "percent",
+      "args": [
+        "approved",
+        {
+          "op": "sum",
+          "args": [
+            "approved",
+            "declined"
+          ]
+        }
+      ]
+    },
+    "places": 2,
+    "rounding": "half_even",
+    "exclude": {}
+  }
+}

@@ -1,0 +1,9 @@
+id,amount,unit
+east_before_y,40,people
+east_before_n,200,people
+east_after_y,65,people
+east_after_n,250,people
+west_before_y,18,people
+west_before_n,150,people
+west_after_y,57,people
+west_after_n,300,people

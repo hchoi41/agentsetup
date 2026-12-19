@@ -1,0 +1,42 @@
+{
+  "claim": "The quarter-end loss on an open foreign-currency balance is 700 reporting units.",
+  "scope": "Illustrative close, 31 October. Test the open amount under the applicable closing procedure.",
+  "checks": [
+    {
+      "id": "authority",
+      "question": "Which balance, dates and exchange rate are required?",
+      "criterion": "Read the effective closing procedure and confirm it applies to this balance.",
+      "evidence": [
+        [
+          "procedure"
+        ]
+      ]
+    },
+    {
+      "id": "balance",
+      "question": "What remained open at cutoff?",
+      "criterion": "Follow all entries through cutoff including reversals and receipts by value date.",
+      "evidence": [
+        [
+          "activity"
+        ]
+      ],
+      "after": [
+        "authority"
+      ]
+    },
+    {
+      "id": "value",
+      "question": "Does the signed loss match the report?",
+      "criterion": "Use the verified amount and the opening and closing rates. The activity record contains both rates. A rate bulletin alone cannot establish the closing balance or policy.",
+      "evidence": [
+        [
+          "activity"
+        ]
+      ],
+      "after": [
+        "balance"
+      ]
+    }
+  ]
+}
