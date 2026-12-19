@@ -180,8 +180,30 @@ function To-BGR([string]$hex) {
 }
 
 function Get-Sheet([string]$name) {
-    if ([string]::IsNullOrEmpty($name)) { return $script:wb.Worksheets.Item(1) }
-    foreach ($s in $script:wb.Worksheets) { if ($s.Name -eq $name) { return $s } }
+    # Excel can yield an empty or incomplete collection while opening a workbook.
+    # Reacquire only the worksheet metadata, never repeat the caller's operation.
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        try {
+            $sheets = $script:wb.Worksheets
+            if ([string]::IsNullOrEmpty($name)) {
+                $first = $sheets.Item(1)
+                if ($null -ne $first) { return $first }
+            } else {
+                $seen = 0
+                foreach ($s in $sheets) {
+                    $title = [string]$s.Name
+                    if ($title -eq $name) { return $s }
+                    if ($title) { $seen++ }
+                }
+                # A complete list with no match is a real missing-sheet error.
+                if ($seen -gt 0 -and $seen -eq $sheets.Count) { break }
+            }
+            throw 'Excel did not return a complete worksheet list'
+        } catch {
+            if ($attempt -eq 5) { throw }
+            Start-Sleep -Milliseconds (200 * $attempt)
+        }
+    }
     throw "the workbook has no worksheet named '$name'"
 }
 
@@ -376,7 +398,20 @@ function Do-Style($op, $step) {
     $n = 0
     foreach ($addr in (List-Of $op 'addresses')) {
         $r = $ws.Range([string]$addr)
-        Apply-Look $r $op
+        # Rows.Count and Columns.Count describe only the first area of a union.
+        # Address groups may mix one cell, a row, a column and a rectangle.
+        if ($null -ne $op['border'] -and ([string]$addr).Contains(',')) {
+            $areas = $r.Areas
+            $areaCount = [int]$areas.Count
+            if ($areaCount -lt 1) { throw 'Excel did not return the requested range areas' }
+            for ($i = 1; $i -le $areaCount; $i++) {
+                $area = $areas.Item($i)
+                if ($null -eq $area) { throw 'Excel did not return the requested range area' }
+                Apply-Look $area $op
+            }
+        } else {
+            Apply-Look $r $op
+        }
         $n++
     }
     $step.sheet = $ws.Name
