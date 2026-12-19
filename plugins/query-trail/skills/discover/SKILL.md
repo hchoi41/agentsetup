@@ -2,6 +2,7 @@
 name: discover
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P2 (Table discovery): privilege-ladder listing, profiling, trap scan, value map and bindings; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # discover (P2)

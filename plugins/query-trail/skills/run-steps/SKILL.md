@@ -2,6 +2,7 @@
 name: run-steps
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P6 (Run steps): fixes as_of_utc, runs every step job and whole B through one capped runner, then local replay; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # run-steps (P6)

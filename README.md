@@ -193,7 +193,7 @@ at the Python runner is open.
 | `orchestrate/` | The multi-LLM conductor: engine, README, generic gate, diagrams |
 | `tests/` | Memory-layer pytest and disposable Windows installer verification |
 | `global_instructions/` | Standalone global fallback for when no project folder is mounted |
-| `plugins/` | Claude Code plugins: `plugins/query-trail` (auditable BigQuery query checker: one question answered with SQL, every step a file, code decides pass/fail, the human decides at named gates; load with `claude --plugin-dir plugins/query-trail`; its README is the manual; the test suite stays with the source project); `plugins/visual-animal` (three skills: `learn-visual-animal` outlines any source in the order people follow best and draws it as one HTML page when asked; `drawio-drill-updown` builds draw.io diagrams one sheet per abstraction level; `untangle-data` traces what an Excel or SQL field is built from and where it is used; install with `claude plugin install visual-animal@agentsetup`; third-party MIT parts are listed in its `NOTICE.md`). |
+| `plugins/` | Claude Code plugins: `plugins/query-trail` (auditable BigQuery query checker: one question answered with SQL, every step a file, code decides pass/fail, the human decides at named gates; activate with `/query-trail:run` in Claude Code or use the dedicated Codex launcher; its README is the manual; the test suite stays with the source project); `plugins/visual-animal` (three skills: `learn-visual-animal` outlines any source in the order people follow best and draws it as one HTML page when asked; `drawio-drill-updown` builds draw.io diagrams one sheet per abstraction level; `untangle-data` traces what an Excel or SQL field is built from and where it is used; install with `claude plugin install visual-animal@agentsetup`; third-party MIT parts are listed in its `NOTICE.md`). |
 | `plugins/workworkwork/` | Includes `recycler` and the four skills copied into `template/skills/` (`start-project`, `project-complete`, `operationalize`, `projectify`). Install with `/plugin install workworkwork@agentsetup`. |
 | `plugins/in-sync/` | Includes `cloud-sync`, `session-handoff`, `session-resume`, `session-wrap-up`, and `brain-sync`. Install with `/plugin install in-sync@agentsetup`. |
 | `plugins/agent-setup/` | Includes `agentsetup-sync` and `setup-agents`. Install with `/plugin install agent-setup@agentsetup`. |
@@ -203,6 +203,15 @@ at the Python runner is open.
 | [`plugins/fool-proof-reader/`](plugins/fool-proof-reader/README.md) | Verify analytical conclusions with seven skills and reproducible checks. Install with `/plugin install fool-proof-reader@agentsetup`. From the plugin folder, run `python -B . review '@clean'` with Python 3.11 or later. |
 
 Before running a `/plugin install` command, add the marketplace once with `/plugin marketplace add hchoi41/agentsetup`.
+
+The Claude Code catalog has nine plugins. The [Codex catalog](.agents/plugins/marketplace.json)
+lists eight because Tasknames uses a Claude Code extension. For Codex CLI, add the
+marketplace with `codex plugin marketplace add hchoi41/agentsetup`.
+
+[Query Trail](plugins/query-trail/README.md#start-only-when-called) stays idle on install.
+In Claude Code use `/query-trail:run`. In Codex CLI start the dedicated session described in
+the manual and explicitly select `$query-trail:run`. Ordinary conversations register no
+Query Trail checks. After replacing an earlier version, start a fresh conversation.
 
 ---
 

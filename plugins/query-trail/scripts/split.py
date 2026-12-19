@@ -988,7 +988,7 @@ def fetch_schema(engine: Any, sql: str, dialect_name: str, cfg: Any, render: Any
 # ---------------------------------------------------------------- CLI
 def main(argv: Sequence[str] | None = None, engine: Any = None) -> int:
     ap = argparse.ArgumentParser(prog="split.py", description="query-trail D0 splitter (spec 2.2 P5)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("--sql", default="B.sql", help="query to split: only the frozen B.sql is accepted")
     ap.add_argument("--schema", default="catalog_schema.json", help="catalog schema JSON, relative to the run folder")
     ap.add_argument("--fetch-schema", action="store_true", help="build the catalog schema from free dry runs")
@@ -999,7 +999,7 @@ def main(argv: Sequence[str] | None = None, engine: Any = None) -> int:
 
     def body() -> int:
         run_dir = a.run_dir
-        runctx.enter(run_dir, ("P5",))
+        runctx.enter(run_dir, ("P5",), warehouse=True)
         cfg = runctx.load_run_config(run_dir)
         runctx.require_g0a(cfg)
         sql_path = run_dir / a.sql

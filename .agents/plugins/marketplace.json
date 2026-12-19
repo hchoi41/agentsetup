@@ -1,0 +1,96 @@
+{
+  "name": "agentsetup",
+  "interface": {
+    "displayName": "Agent setup"
+  },
+  "plugins": [
+    {
+      "name": "rule-of-thumb-model",
+      "source": {
+        "source": "local",
+        "path": "./plugins/rule-of-thumb-model"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "visual-animal",
+      "source": {
+        "source": "local",
+        "path": "./plugins/visual-animal"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "workworkwork",
+      "source": {
+        "source": "local",
+        "path": "./plugins/workworkwork"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "in-sync",
+      "source": {
+        "source": "local",
+        "path": "./plugins/in-sync"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "agent-setup",
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-setup"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "crystal-clear",
+      "source": {
+        "source": "local",
+        "path": "./plugins/crystal-clear"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "fool-proof-reader",
+      "source": {
+        "source": "local",
+        "path": "./plugins/fool-proof-reader"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    },
+    {
+      "name": "query-trail",
+      "source": {
+        "source": "local",
+        "path": "./plugins/query-trail"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    }
+  ]
+}

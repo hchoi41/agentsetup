@@ -607,6 +607,26 @@
       "src": "AGENTS_SETUP/fool-proof-reader",
       "dest": "plugins/fool-proof-reader",
       "mode": "tree"
+    },
+    {
+      "src": "STAGED/repo_codex_marketplace.json",
+      "dest": ".agents/plugins/marketplace.json",
+      "mode": "file"
+    },
+    {
+      "src": "STAGED/repo_tests_init.py",
+      "dest": "tests/__init__.py",
+      "mode": "file"
+    },
+    {
+      "src": "STAGED/repo_tests_memory_init.py",
+      "dest": "tests/memory/__init__.py",
+      "mode": "file"
+    },
+    {
+      "src": "STAGED/repo_test_query_trail_activation.py",
+      "dest": "tests/install/test_query_trail_activation.py",
+      "mode": "file"
     }
   ],
   "exclude_always": [

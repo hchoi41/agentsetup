@@ -2,6 +2,7 @@
 name: preflight
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P0 (Preflight): use approval, environment, rights observation, caps and time-travel windows; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # preflight (P0)

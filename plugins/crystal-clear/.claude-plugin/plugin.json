@@ -1,6 +1,6 @@
 {
   "name": "crystal-clear",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Skills for giving an output one clear purpose, leading with the conclusion, supporting claims with numbers, explaining data correctly, removing the modifiers a report does not need, and cleaning up lists and nested outlines. The crystal-clear skill runs them all on one target.",
   "license": "MIT",
   "keywords": ["writing", "editing", "clarity", "lists", "outlines", "analysis", "data", "statistics", "modifiers"]

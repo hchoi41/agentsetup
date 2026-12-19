@@ -40,7 +40,7 @@ import _hooklib as hl  # noqa: E402
 import edit_guard as eg  # noqa: E402
 
 SCRIPTS = hl.PLUGIN_ROOT / "scripts"
-NO_STATE_OK = {"compat_suite.py", "state.py", "run_init.py"}
+NO_STATE_OK = {"compat_suite.py", "state.py", "run_init.py", "session.py"}
 ANY_RUN_OK = {"view.py", "secret_scan.py"}  # round 13 / 15b: they read a run and write only view.html or
 # secret_scan_report.json (both outside the seal), so /query-trail:view may scan and show any run, not just the active one
 VENDOR_CLIS = {"codex", "copilot", "claude", "gemini", "aider"}
@@ -85,7 +85,7 @@ def _bq_sql(tokens: list[str]) -> tuple[bool, str | None]:
     return dry, (sql[0] if sql else None)
 
 
-def check_warehouse(cmd: str, allowlist: dict[str, Any], cwd: str | None) -> str | None:
+def check_warehouse(cmd: str, allowlist: dict[str, Any], cwd: str | None, posix: bool = True) -> str | None:
     """Reason to block a warehouse call that bypasses the scripts, or None."""
     if BQ_WRITE.search(cmd):
         return "bq write or job-control verb: the run is read-only and jobs go through the scripts (spec 0.2, 1.5)"
@@ -100,7 +100,7 @@ def check_warehouse(cmd: str, allowlist: dict[str, Any], cwd: str | None) -> str
             return "SQL fails the statement and function allow-list: " + "; ".join(probs)
     if PY_CLIENT.search(cmd):
         return "the Python BigQuery client driven from the command line bypasses the scripts (spec 1.5)"
-    for t in _tokens(cmd):
+    for t, _ in script_calls(cmd, posix):
         if t.lower().endswith(".py"):
             p = hl.resolve(t, cwd)
             if p.is_file() and not hl.inside(p, SCRIPTS):
@@ -112,9 +112,11 @@ def check_warehouse(cmd: str, allowlist: dict[str, Any], cwd: str | None) -> str
     return None
 
 
-def segments(cmd: str, posix: bool = True) -> list[tuple[list[str], list[str]]]:
+def segments(cmd: str, posix: bool = True, *, windows_paths: bool = False) -> list[tuple[list[str], list[str]]]:
     """(words, redirection targets) per command segment; shell operators split segments (shlex, quotes kept)."""
     lex = shlex.shlex(cmd, posix=posix, punctuation_chars=";&|<>")
+    if windows_paths:
+        lex.escape = ""  # PowerShell paths use literal backslashes, including unquoted paths.
     lex.whitespace_split = True
     lex.commenters = ""
     try:
@@ -285,6 +287,83 @@ def _nested(name: str, args: list[str]) -> tuple[str, bool] | None:
     return None
 
 
+def _substitutions(cmd: str, posix: bool) -> list[str]:
+    """Find outer executable substitutions, preserving shell quote and escape context."""
+    parts = []
+    escape = "\\" if posix else "\x60"
+    # A substitution starts a new quote context. Return only the outer body,
+    # so recursive script_calls processes a nested command exactly once.
+    stack: list[tuple[int, str, str]] = []
+    quote = ""
+    i = 0
+    while i < len(cmd):
+        char = cmd[i]
+        if quote != "'" and char == escape:
+            i += 2
+            continue
+        if char in ("'", '"') and quote in ("", char):
+            quote = "" if quote else char
+        elif quote != "'":
+            if stack and not quote and char == stack[-1][1]:
+                start, _, quote = stack.pop()
+                if not stack:
+                    parts.append(cmd[start:i])
+            elif cmd.startswith("$(", i):
+                stack.append((i + 2, ")", quote))
+                quote = ""
+                i += 1
+            elif posix and char == "\x60":
+                stack.append((i + 1, char, quote))
+                quote = ""
+            elif stack and not quote and char == "(":
+                stack.append((i + 1, ")", quote))
+        i += 1
+    return parts
+
+
+def script_calls(cmd: str, posix: bool = True, depth: int = 0) -> list[tuple[str, list[str]]]:
+    """Return direct Python scripts or -m targets and only their own arguments.
+
+    A .py name in printed output, a search pattern, a redirection or a later
+    argument is data. CLI checks still validate the expanded path and session.
+    """
+    calls = []
+    if depth < 3 and ("$(" in cmd or (posix and "\x60" in cmd)):
+        for body in _substitutions(cmd, posix):
+            calls.extend(script_calls(body, posix, depth + 1))
+    for words, _ in segments(cmd.replace("\n", " ; "), windows_paths=not posix):
+        name, args = _command(words)
+        if name in {"uv", "poetry", "pipenv"} and args[:1] == ["run"]:
+            words = args[1:]
+            name, args = _command(words)
+        if not name:
+            continue
+        inner = _nested(name, args) if depth < 3 else None
+        if inner is not None:
+            calls.extend(script_calls(inner[0], inner[1], depth + 1))
+            continue
+        if name.endswith(".py"):
+            calls.append((words[-len(args) - 1], args))
+            continue
+        if not (name.startswith("$") or re.fullmatch(r"(?:py|pythonw?|pypy)[\d.]*", name)):
+            continue
+        while args:
+            arg, args = args[0], args[1:]
+            if arg == "-m":
+                if args:
+                    calls.append(("-m " + args[0], args[1:]))
+                break
+            if arg in ("-c", "-"):
+                break
+            if arg in ("-X", "-W", "--check-hash-based-pycs"):
+                args = args[1:]
+            elif not arg.startswith("-"):
+                if arg.lower().endswith(".py"):
+                    calls.append((arg, args))
+                break
+    return calls
+
+
 def write_targets(cmd: str, posix: bool = True, depth: int = 0) -> list[tuple[str, str]]:
     """(path as written, verb) for every file the command line writes, moves or removes."""
     out: list[tuple[str, str]] = []
@@ -354,18 +433,24 @@ def check_bash_writes(cmd: str, cwd: str | None, posix: bool = True) -> str | No
     return None
 
 
-def check_script_state(cmd: str, cwd: str | None) -> str | None:
+def check_script_state(cmd: str, cwd: str | None, posix: bool = True) -> str | None:
     """Reason to block a plugin script call without a valid run state, or None."""
-    toks = _tokens(cmd)
     active = hl.active_run()
-    for i, t in enumerate(toks):
+    for t, rest in script_calls(cmd, posix):
         if not t.lower().endswith(".py"):
             continue
         p = hl.resolve(t, cwd)
+        name = p.name
+        # Check the visible state destination even when the plugin root is a
+        # shell variable. The CLI checks the expanded destination again.
+        if name == "state.py" and (hl.inside(p, SCRIPTS) or t.replace("\\", "/").endswith("/scripts/lib/state.py")):
+            if rest and rest[0].startswith("--state="):
+                rest = ["--state", rest[0].partition("=")[2], *rest[1:]]
+            if len(rest) >= 3 and rest[0] == "--state" and rest[2] == "set":
+                if not hl.bound_state_argument(rest[1], cwd):
+                    return "state.py: use the active run's absolute run_state.json path for --state"
         if not hl.inside(p, SCRIPTS):
             continue
-        name = p.name
-        rest = toks[i + 1:]
         if name in NO_STATE_OK and (name != "state.py" or (rest[:1] and rest[0] in ("init", "activate", "deactivate",
                                                                                       "check", "show"))
                                     or "--state" in rest):
@@ -378,11 +463,13 @@ def check_script_state(cmd: str, cwd: str | None) -> str | None:
                 run_dir = r.split("=", 1)[1]
         if run_dir is None:
             return f"{name} called without --run-dir: every script needs a valid run_state.json (spec 1.5)"
-        rd = hl.resolve(run_dir, cwd)
+        rd = Path(hl.run_argument(run_dir))
+        if not rd.is_absolute():
+            rd = Path(cwd or Path.cwd()) / rd
+        if active is not None and name not in ANY_RUN_OK and not hl.same_run(rd, active):
+            return f"{name}: {rd.name} is not the active run ({active.name}); resume it with /query-trail:run"
         if hl.run_state(rd) is None:
             return f"{name}: no valid run_state.json in {rd.name}; start or resume the run with /query-trail:run"
-        if active is not None and hl.norm(active) != hl.norm(rd) and name not in ANY_RUN_OK:
-            return f"{name}: {rd.name} is not the active run ({active.name}); resume it with /query-trail:run"
     return None
 
 
@@ -409,8 +496,8 @@ def main() -> None:
         hl.allow()
     cwd = d.get("cwd")
     posix = tool != "PowerShell"
-    for check in (lambda: check_vendor(cmd), lambda: check_warehouse(cmd, allowlist, cwd),
-                  lambda: check_script_state(cmd, cwd), lambda: check_bash_writes(cmd, cwd, posix)):
+    for check in (lambda: check_vendor(cmd), lambda: check_warehouse(cmd, allowlist, cwd, posix),
+                  lambda: check_script_state(cmd, cwd, posix), lambda: check_bash_writes(cmd, cwd, posix)):
         why = check()
         if why:
             hl.deny(why)

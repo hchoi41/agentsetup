@@ -89,7 +89,7 @@ def spawn(run_dir: Path, label: str, cmd: Sequence[str], allow: Sequence[str] = 
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="spawn_scrubbed.py", description="scrubbed packet-only spawn (spec 2.2 P4, 7.3)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("--label", required=True)
     ap.add_argument("--allow", nargs="*", default=[])
     ap.add_argument("--timeout", type=float, default=None)

@@ -2,6 +2,7 @@
 name: logic
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P9 (Logic tests): ratio chain (톱니 사슬), population mesh, MECE, reference tie-out, PoP bands; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # logic (P9)

@@ -258,7 +258,7 @@ def _write_job(out_dir: Path, fname: str, header: str, text: str, label: str, na
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="compile.py", description="query-trail compile (spec 2.2 P5/P6, 5.2)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("--as-of", default=None, help="as_of_utc (P6); omitted at P5 = provisional now - offset")
     a = ap.parse_args(argv)
 

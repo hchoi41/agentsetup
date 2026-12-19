@@ -462,7 +462,7 @@ def _ledger_len(run_dir: Path) -> int:
 
 def main(argv: Sequence[str] | None = None, engine: Any = None, skip_adc: bool = False) -> int:
     ap = argparse.ArgumentParser(prog="preflight.py", description="query-trail preflight (spec v3 2.2 P0)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("--env-file", default=None)
     ap.add_argument("--force-smoke", action="store_true",
                     help="run the CREATE TABLE dry run again although an earlier attempt of this run saw it refused for "
@@ -470,7 +470,7 @@ def main(argv: Sequence[str] | None = None, engine: Any = None, skip_adc: bool =
     a = ap.parse_args(argv)
 
     def body() -> int:
-        st = runctx.enter(a.run_dir, ("P0",))
+        st = runctx.enter(a.run_dir, ("P0",), warehouse=True)
         cfg = runctx.load_run_config(a.run_dir)
         if not runctx.has_g0a(cfg):
             caps = g0a_caps(cfg)  # fix r11 L9: the caps Max approves at G0a, in human units

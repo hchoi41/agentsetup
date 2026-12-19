@@ -1,6 +1,6 @@
 # query-trail
 
-A Claude Code plugin that answers one business question with SQL on BigQuery so that every step can be
+A plugin for Claude Code and Codex CLI that answers one business question with SQL on BigQuery so that every step can be
 audited afterwards. Three rules (design spec v2, section 0.1):
 
 1. **Code decides every pass and fail.** A script's exit code is the verdict; a model drafts, authors and explains.
@@ -26,7 +26,7 @@ The design spec is kept outside this plugin; its current version is v5 (earlier 
 | P7 Reconcile | `reconcile.py` | explains | G8, G15; G4 for reference differences only |
 | P8 Sample | `sample.py`, `trace.py`, `warehouse_jobs.py trace` | trace plan, sentences | G12, G8, G15 |
 | P9 Logic | `warehouse_jobs.py logic`, `logic_tests.py`, `reference_import.py` | proposes tests | G13, G8, G15, G4 |
-| P10 Rename | `rename_apply.py` | Max per column (`/query-trail:rename`) | G5 |
+| P10 Rename | `rename_apply.py` | Max decides each column inside the active run | G5 |
 | P11 Report | `report.py`, `secret_scan.py`, `view.py`, `close.py` (dry run) | quotes the verdict | G16, G6 |
 
 P7: a B vs chain(B) or A vs chain(B) FAIL is never accepted at G4; it routes to P5 (a new attempt) or stops with
@@ -66,19 +66,92 @@ compat/                      engine-pair binding for replay
 tests/unit, tests/mutants, tests/hooks, tests/live
 ```
 
-## Install for a session
+## Start only when called
 
-Nothing at hub level is changed. Either:
+Version 0.2.0 registers **zero hooks on installation**. No Python check runs just because
+the plugin is present. Ordinary SQL, agent launches, file edits, reports and unrelated
+conversations stay outside the policy. All fourteen skills require explicit selection.
+The eleven internal phases are read by the run procedure.
 
-- `claude --plugin-dir "<your install folder of query-trail>"`, or
-- the hub junction route, after Max approves it (spec 1.6, open question 9): a real copy emitted by the sync
-  script's `plugin` target; installed plugins do not read junctions (T14). Not done yet.
+| Host | How to start a guarded run |
+|---|---|
+| Claude Code | Install `query-trail@agentsetup` or load `claude --plugin-dir "<plugin folder>"` for one conversation. Use `/query-trail:run level=60 run=my_run`. The skill supplies the checks. |
+| Codex CLI | Install `query-trail@agentsetup`. From your terminal, launch the dedicated session below, review its five checks in `/hooks`, then explicitly select `$query-trail:run`. |
+| Regular Codex thread | Use `$query-trail:view` with a run ID to inspect a report. Guarded runs need the dedicated CLI launch. An existing thread cannot gain those checks from a skill prompt alone. |
+
+Set `QT_PY` to the prepared Python environment and `PLUGIN` to the installed
+Query Trail folder. Use the same plugin version in the launcher and the selected skill.
+From PowerShell, start a dedicated Codex session in the folder you want to work in.
+
+```powershell
+& $env:QT_PY -I -X utf8 -B "$env:PLUGIN\scripts\session.py" codex
+```
+
+The launcher adds checks only to that process and leaves existing hooks and approvals alone.
+Use `/hooks` to inspect the actual commands before relying on them. Review all five.
+Only one session can own a run at a time. Separate runs can proceed concurrently.
+A temporary `.<run folder>.query-trail-owner` file sits next to the run directory.
+A separate empty `.<run folder>.query-trail-lock` file stays beside it so
+different homes on the same filesystem coordinate short local writes and
+ownership changes. Leave this file in place. Its presence does not mean a
+session is active. The operating system releases the lock when the writer
+closes the file or exits. Syncing copies to different computers does not
+provide a shared file lock.
+An allowed Stop or explicit detachment releases ownership. After an interrupted
+session, use the original session ID and `QT_HOME` to detach before resuming.
+If activation stops between the reservation and the session file, tools in that
+session are refused. In a separate terminal with the same QT_HOME, run
+`python -I -B "<installed plugin>/scripts/session.py" deactivate --session-id "<original session ID>"`
+using the actual plugin path and the affected session ID. Reactivate and check the run.
+Do not delete a live owner's marker. At P10 the run asks Max about renaming and
+uses the rename procedure in place. A new skill invocation is unnecessary.
+
+The run skill binds one run to the visible host session and checks a fresh shell dispatch
+before preflight. A pre-tool receipt alone cannot authorize a warehouse script.
+The separate session check must succeed for this activation. In phase examples
+replace the RUN placeholder with the quoted absolute directory of that run.
+The hook resolves the supplied directory and compares it with the folder recorded
+at activation. A local symlink or Windows junction to that same run is accepted.
+Missing directories and aliases of another run are refused. Commands that change a run
+check the directory again after the shell expands variables. The CLI uses the
+canonical folder recorded for the current session. Keep the host's session ID
+and QT_HOME in the command environment. Without the owning session, a claimed
+folder is unavailable for changes. Standalone commands still work on unclaimed
+runs. The viewer and secret scanner can generate their derived reports for other runs.
+
+For every state write, give `--state` the quoted absolute path to the run's
+`run_state.json`, including phase changes and `set --blocked`. Shell-local variables
+are unavailable to the hook. For the separate check, run the installed session.py
+directly with its quoted absolute path.
+Give the quoted absolute run folder and the actual host ID if an ID is required. Piping,
+printing or chaining commands is insufficient. Only a successful check in this activation
+can complete the receipt. Keep a single warehouse script in each tool call.
+
+Run the check on a single line. In Git Bash on Windows, use quoted absolute
+paths such as `"C:/example/query-trail/scripts/session.py"`. In PowerShell
+use the call operator `&` before a quoted interpreter path or `$env:QT_PY`.
+For examples, use a quoted print argument or a standalone Bash `cat` with
+a quoted here-document delimiter on its own closing line. Neither counts
+as a session check. Compound shell expressions may require separate calls.
+
+While a session is active or reserved in QT_HOME, warehouse commands must identify
+their own checked session. Missing or unrelated identifiers cannot fall back to manual
+warehouse access. Standalone warehouse use needs an idle home and an unclaimed run.
+These checks prevent accidental cross-run operations. They do not isolate arbitrary shell
+code or verify a user's database permissions. The receipt verifies the shell guard only.
+It cannot verify separate hook approvals, warehouse permissions or the accuracy of a query.
+
+**Upgrading from 0.1.x.** Keep the old run folders. Finish a stamped run with its original
+version in isolation or start a new run ID with 0.2.0. Do not rewrite a version stamp.
+Disable any old copy still enabled, including a second `--plugin-dir` path. Refresh the
+marketplace, update the plugin, and open a new conversation. Old host registrations can
+remain attached to a running conversation. The new dispatcher ignores `active_run.json`.
 
 ## Names used in the commands
 
 | Name | Meaning |
 |---|---|
-| `QT_HOME` | Environment variable; default `%USERPROFILE%\.query-trail`. Holds `env\<env>.json`, `runs\<run_id>\` and `active_run.json` (the hooks read it to find the active run). Under Git Bash write it with forward slashes (`C:/Users/<you>/.query-trail`): `ls` and `cat` fail on a mix of `\` and `/`, and `run_init.py` prints `RUN=` and `QT_HOME=` in that form. |
+| `QT_HOME` | Environment variable; default `%USERPROFILE%\.query-trail`. Holds `env\<env>.json`, `runs\<run_id>\` and `sessions/`. Set an absolute path if overriding it. Under Git Bash write it with forward slashes (`C:/Users/<you>/.query-trail`): `ls` and `cat` fail on a mix of `\` and `/`, and `run_init.py` prints `RUN=` and `QT_HOME=` in that form. |
 | `QT_PY` | Environment variable: the pinned interpreter, a Python 3.10+ with this plugin's requirements installed (for example `<your envs folder>\query_checker\Scripts\python.exe`). `QC_PY` (the name the research `bq_env.sh` uses) is accepted as an alias. Scripts run as `"%QT_PY%" -I -X utf8 -B <script>`. |
 | `PLUGIN` | Your install folder of this plugin, the folder that holds `scripts/` and `skills/` (set it in the shell before the commands below; the skills derive it from their own folder). |
 | `RUN` | The run folder: `<QT_HOME>\runs\<run_id>\`, made by `run_init.py`. Every `--run-dir` argument is this folder. |
@@ -111,14 +184,16 @@ QT_SERVICE_ACCOUNT=<reader-name>@<project-id>.iam.gserviceaccount.com
 QT_DATASETS=<sales_dataset>,<ref_dataset>
 ```
 
-## Start a run
+## Create a run folder manually
 
-cmd.exe:
+The run skill normally creates the folder for you. The optional commands below create files only.
+
+In cmd.exe
 
 ```
 set QT_PY=<your envs folder>\query_checker\Scripts\python.exe
 set PLUGIN=<your install folder of query-trail>
-"%QT_PY%" -I -X utf8 -B "%PLUGIN%\scripts\run_init.py" --run-id rev_per_customer_01 --level 60 --env-file "%USERPROFILE%\.query-trail\env\work.json"
+"%QT_PY%" -I -X utf8 -B "%PLUGIN%\scripts\run_init.py" --no-activate --run-id rev_per_customer_01 --level 60 --env-file "%USERPROFILE%\.query-trail\env\work.json"
 ```
 
 PowerShell:
@@ -126,16 +201,15 @@ PowerShell:
 ```
 $env:QT_PY = "<your envs folder>\query_checker\Scripts\python.exe"
 $env:PLUGIN = "<your install folder of query-trail>"
-& $env:QT_PY -I -X utf8 -B "$env:PLUGIN\scripts\run_init.py" --run-id rev_per_customer_01 --level 60 --env-file "$env:USERPROFILE\.query-trail\env\work.json"
+& $env:QT_PY -I -X utf8 -B "$env:PLUGIN\scripts\run_init.py" --no-activate --run-id rev_per_customer_01 --level 60 --env-file "$env:USERPROFILE\.query-trail\env\work.json"
 ```
 
-Or let the run skill do it: `/query-trail:run level=60 run=rev_per_customer_01` (with the hooks active, the gate
-hook lets `run_init.py` through although it has no `--run-dir`).
+Return to the run skill with `run=rev_per_customer_01` to activate the checks for this session.
 
 `run_init.py` creates `RUN`, writes `run_state.json` (P0, pending) and `run_config.json` from the schema defaults
 (caps 5 GiB per job and 50 GiB per run, local CSV 1 M rows or 100 MB at level 90, stream 10 M rows or 1 GB,
 retention 6 months, reference none, `required_checks: null` = the spec 6.4 default, single author), records only
-the env name (never an identifier), activates the run for the hooks and prints `RUN=` and `QT_HOME=` with forward
+the env name (never an identifier), and prints `RUN=` and `QT_HOME=` with forward
 slashes and the next command. `--home DIR`
 overrides `QT_HOME` (then set `QT_HOME` to the same folder for the hooks). It refuses (exit 2, nothing written) a
 bad run id or level, a missing or invalid env file, and an existing run folder.
@@ -403,39 +477,60 @@ stops applying once the check's status, detail, attempt or file changes.
 
 | Event | Script | Blocks |
 |---|---|---|
-| PreToolUse Bash, PowerShell | `gate.py` | script calls without a valid run state (`run_init.py`, `state.py` init/activate and `compat_suite.py` excepted); `bq query` (except a dry run of one allowed SELECT/WITH), bq write verbs, the Python client from the command line; vendor CLIs (codex, copilot, claude, gemini, aider) not wrapped by `spawn_scrubbed.py`; writes to protected run files through `>`/`>>`, `sed -i`, `tee`, `cp`, `mv`, `rm`, and the PowerShell cmdlets `Set-Content`, `Add-Content`, `Clear-Content`, `Out-File`, `New-Item`, `Copy-Item`, `Move-Item`, `Rename-Item`, `Remove-Item` (and their aliases), also inside `bash -c` and `pwsh -Command` |
+| PreToolUse Bash, PowerShell | `gate.py` | script calls without a valid run state (`run_init.py`, `session.py`, `state.py` init/activate and `compat_suite.py` excepted); `bq query` (except a dry run of one allowed SELECT/WITH), bq write verbs, the Python client from the command line; vendor CLIs (codex, copilot, claude, gemini, aider) not wrapped by `spawn_scrubbed.py`; writes to protected run files through `>`/`>>`, `sed -i`, `tee`, `cp`, `mv`, `rm`, and the PowerShell cmdlets `Set-Content`, `Add-Content`, `Clear-Content`, `Out-File`, `New-Item`, `Copy-Item`, `Move-Item`, `Rename-Item`, `Remove-Item` (and their aliases), also inside `bash -c` and `pwsh -Command` |
 | PreToolUse `mcp__.*` | `gate.py` | BigQuery `execute_sql`, `cancel_job`; any BigQuery MCP tool during a run |
-| PreToolUse Write, Edit, MultiEdit, NotebookEdit | `edit_guard.py` | writes outside the active run folder (plugin tests excepted); script-owned and frozen files (every preflight attempt file; `11_value_map.csv` and `13_table_decision.md`, written by their scripts; `00_question.txt`, `01_question_card.md` and `run_config.json` once G1a is approved in any attempt of the run, for
-the rest of the run (later attempts inherit the approval and never repeat G1a; changing intent is a new run); the metric card and output contract after G1b; steps/ after an approve-class G11: approve, accept, signed) |
+| PreToolUse Write, Edit, MultiEdit, NotebookEdit, Codex `apply_patch` | `edit_guard.py` | writes outside the active run folder (plugin tests excepted); script-owned and frozen files (every preflight attempt file; `11_value_map.csv` and `13_table_decision.md`, written by their scripts; `00_question.txt`, `01_question_card.md` and `run_config.json` once G1a is approved in any attempt of the run, for the rest of the run (later attempts inherit the approval and never repeat G1a; changing intent is a new run); the metric card and output contract after G1b; steps/ after an approve-class G11: approve, accept, signed) |
 | PostToolUse Bash, PowerShell | `csv_check.py` | nothing; reports CSV-contract violations |
 | Stop | `stop_check.py` | ending a turn with an open gate or a phase `in_progress` (honours `stop_hook_active`); after a script exited non-zero (1, 2 or 4), `state.py set --blocked "<reason>"` keeps the phase `in_progress` with the reason recorded and lets the turn end |
 
-`state.py activate --run-dir R` (or `run_init.py`) points the hooks at the active run (`<QT_HOME>/active_run.json`).
+### What stays active
 
-**Fail closed.** Each hooks.json command is `PYTHONUTF8=1 python -I -X utf8 -B <hook> || "${BASH:-bash}" run_hook.sh
-$? <hook>`. When `python` is missing, `run_hook.sh` tries `QT_PY`, `python3` and `py -3`; with none it exits 2
-(blocks) with a message. When `python` started but failed, a PreToolUse hook blocks; Stop and PostToolUse report
-and let the turn go on. A `python` that is the Microsoft Store alias blocks every call until the alias is turned
-off or a real Python is first on PATH. **Limitation:** the commands need bash (Git Bash on Windows, which Claude
-Code uses for hook commands); under cmd.exe the `PYTHONUTF8=1 python ...` form is not valid and the hook fails
-open. The Bash and PowerShell matchers see only the command line, not what a Python script (or a .ps1 file, or a
-.NET call such as `[IO.File]::WriteAllText`) does inside: every script also refuses without a valid state, and
-scripts refuse changed files by hash.
+The run skill calls `session.py activate` and then `session.py check` in separate
+tool calls. `dispatch.py` applies the policy only for the matching host session and
+run. It ignores missing or unrelated session IDs. An allowed Stop detaches the
+session. An open gate can still block Stop while active. When pausing, cancelling,
+switching tasks or finishing, the run procedure calls `session.py deactivate`.
+It removes only the current binding and its receipt. Resume with the same run ID
+to pick up the saved phase and any unanswered gate.
+
+After invocation, Claude can keep the skill's handlers registered until you leave
+the conversation. When detached, the dispatcher returns without applying any
+policy. Use a fresh conversation to unload them entirely. Quit the dedicated
+Codex session to discard its extra command-line configuration.
+
+If a bound run is damaged, its pre-tool checks refuse work until detached. An
+allowed Stop releases that binding. To detach manually, use a separate terminal
+with the same `QT_HOME` and the session ID from the error. In PowerShell run
+
+```powershell
+& $env:QT_PY -I -X utf8 -B "$env:PLUGIN\scripts\session.py" deactivate --session-id "<session-id>"
+```
+
+The legacy `state.py activate` command and standalone `run_init.py` without
+`--no-activate` still support older direct scripts. They cannot arm these hooks.
+The commands inspect tool requests and filenames. They cannot inspect arbitrary
+code inside a script or edits made outside the host.
 
 ## Troubleshooting
 
-- **Every Bash call is blocked with "did not run cleanly under python" or "no Python interpreter".** The hooks
-  fail closed by design. Most often `python` on PATH is the Microsoft Store alias (Windows\WindowsApps\python.exe):
-  it exists, so no fallback is tried, and it never runs the hook, so every PreToolUse call is blocked until it is
-  fixed. Turn the alias off (Settings > Apps > Advanced app settings > App execution aliases: python.exe and
-  python3.exe off) or put a real Python 3.10+ first on PATH; with `python` absent altogether, `QT_PY`,
-  `python3` and `py -3` are tried in turn.
+- If unrelated tasks are blocked, inspect the source shown in `/hooks`. A
+  Query Trail handler in a brand-new ordinary session indicates an older copy
+  or a separate manual registration. Leave other plugins' approvals unchanged.
+- If the session check fails, confirm the plugin version, host session ID,
+  absolute `QT_HOME` and the five loaded handlers. Claude uses Bash and tries
+  `python`, `QT_PY`, `python3` and `py -3`. Codex uses the launcher's interpreter.
+  Run in a new conversation after changing the environment.
 - **A script exits 2 with "BigQueryEngine has no budget ledger".** A job was asked of an engine outside
   `bq.metered`; every plugin script meters its engine, so this means a hand-written caller.
 
 ## Tests
 
-From this folder:
+From the repository root, run `python -B tests/install/test_query_trail_activation.py`
+with Python 3.10 or later. Use the Query Trail environment with DuckDB for the P10 integration case.
+It exercises idle and concurrent sessions, active refusals,
+receipt renewal, pause, damaged state, version mismatches and cleanup without credentials.
+
+The original project also has a separate test suite. From its folder run
 
 ```
 "%QT_PY%" -I -X utf8 -B -m pytest tests -q
@@ -447,7 +542,9 @@ set QT_LIVE=1 & set QT_ENV_FILE=..\bq_env.sh & <same command> tests\live -s
 `BQ_LOCATION`, `QT_SERVICE_ACCOUNT`, `BQ_SCRATCH_DATASET`). `tests/hooks` feeds JSON payloads to the hook
 scripts in the T14 manner and runs the hooks.json command line under bash, with and without a `python` on PATH.
 
-## Live-verified versus assumed
+## Historical verification before the 0.2.0 activation change
+
+These earlier warehouse and host results describe the original behavior. The isolation checks above use offline inputs.
 
 Live on BigQuery (thin slice 2026-11-08, `../build/slice_20261108/WALKTHROUGH.md`): the impersonated service
 account with the table-level rights observation; pin FINAL on every base reference of every cumulative job;

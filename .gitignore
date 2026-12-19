@@ -35,6 +35,12 @@ _orchestrate/
 # --- generated agent surfaces (JUNCTIONS — rebuilt by scripts/sync_agent_adapters.ps1) ---
 .claude/
 .agents/
+# Keep only the public Codex plugin catalog in the repository-level .agents folder.
+!/.agents/
+/.agents/*
+!/.agents/plugins/
+/.agents/plugins/*
+!/.agents/plugins/marketplace.json
 .opencode/
 .github/prompts/
 .github/copilot-instructions.md

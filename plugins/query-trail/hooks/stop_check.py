@@ -34,14 +34,21 @@ def reason(run: Path) -> str | None:
     return None
 
 
-def main() -> None:
+def allow_stop() -> bool:
+    """Report a block to the host, or allow the caller to release this session."""
     d = hl.read_payload()
     run = hl.active_run()
     if run is None or d.get("stop_hook_active"):
-        sys.exit(0)
+        return True
     why = reason(run)
-    if why:
-        sys.stdout.write(json.dumps({"decision": "block", "reason": "query-trail: " + why}) + "\n")
+    if not why:
+        return True
+    sys.stdout.write(json.dumps({"decision": "block", "reason": "query-trail: " + why}) + "\n")
+    return False
+
+
+def main() -> None:
+    allow_stop()
     sys.exit(0)
 
 

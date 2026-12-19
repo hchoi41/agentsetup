@@ -420,7 +420,7 @@ def _save(run_dir: Path, kind: str, log: list[dict[str, Any]]) -> dict[str, Any]
 
 def main(argv: Sequence[str] | None = None, engine: Any = None, env: Mapping[str, Any] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="warehouse_jobs.py", description="side-query runner (spec 2.2 P2, P8, P9)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("kind", choices=sorted(PHASE))
     ap.add_argument("--env-file", default=None)
     ap.add_argument("--only", nargs="*", default=[])
@@ -428,13 +428,13 @@ def main(argv: Sequence[str] | None = None, engine: Any = None, env: Mapping[str
     a = ap.parse_args(argv)
 
     def body() -> int:
-        runctx.enter(a.run_dir, (PHASE[a.kind],))
+        runctx.enter(a.run_dir, (PHASE[a.kind],), warehouse=True)
         cfg = runctx.load_run_config(a.run_dir)
         runctx.require_g0a(cfg)
         e = dict(env) if env is not None else runctx.load_env(cfg, a.env_file)
         eng = engine or bq.BigQueryEngine(bq.Identity(e["project"], e["location"], e.get("service_account"),
                                                       cfg.get("owner_mode") == "research"))
-        st_now = runctx.enter(a.run_dir, (PHASE[a.kind],))
+        st_now = runctx.enter(a.run_dir, (PHASE[a.kind],), warehouse=True)
         sec = run(a.run_dir, a.kind, cfg, e, eng, a.only, attempt=st_now.attempt, inputs=a.inputs)
         st = {}
         for x in sec["jobs"]:

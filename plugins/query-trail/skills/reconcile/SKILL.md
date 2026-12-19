@@ -2,6 +2,7 @@
 name: reconcile
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P7 (Reconcile): B vs chain(B), then A vs chain(B) in second-author mode, by the local checker; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # reconcile (P7)

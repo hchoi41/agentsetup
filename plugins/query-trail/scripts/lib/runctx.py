@@ -108,9 +108,15 @@ def check_plugin_version(run_dir: Path) -> None:
 
 
 # ---------------------------------------------------------------- phase gate
-def enter(run_dir: Path, phases: Sequence[str]) -> state.RunState:
+def enter(run_dir: Path, phases: Sequence[str], *, warehouse: bool = False) -> state.RunState:
     """Phase check (spec 1.3): raise StateError (exit 2) unless the state is at one of `phases`; fix r4: and refuse
     a run started under another plugin version (check_plugin_version)."""
+    if warehouse:
+        from lib import session_scope
+        try:
+            session_scope.check_warehouse_run(run_dir)
+        except (OSError, session_scope.ScopeError) as exc:
+            raise state.StateError(f"Query Trail session check failed ({exc}).") from exc
     check_plugin_version(run_dir)
     reasons = []
     for ph in phases:
@@ -336,12 +342,40 @@ def phase_check(run_dir: Path, phases: Sequence[str]) -> str:
     raise RefusedError("phase check failed: " + "; ".join(dict.fromkeys(reasons)))
 
 
+def cli_run_dir(value: str) -> Path:
+    """Validate the actual shell argument before passing it to any write operation."""
+    import argparse
+    from lib import session_scope
+
+    try:
+        return session_scope.command_run_path(Path(value))
+    except (OSError, session_scope.ScopeError) as exc:
+        raise argparse.ArgumentTypeError(f"Query Trail session check failed ({exc}).") from exc
+
+
 def base_parser(prog: str, description: str) -> Any:
     """argparse parser with the shared --run-dir option."""
     import argparse
 
+    class LocalRun(argparse.Action):
+        def __call__(self, parser, namespace, values, option_string=None):
+            from lib import session_scope
+
+            try:
+                selected = session_scope.command_selection(Path(values))
+            except (OSError, session_scope.ScopeError) as exc:
+                raise argparse.ArgumentError(self, f"Query Trail session check failed ({exc}).") from exc
+            setattr(namespace, self.dest, selected[0])
+            namespace._selection = selected
+
     ap = argparse.ArgumentParser(prog=prog, description=description)
-    ap.add_argument("--run-dir", required=True, type=Path, help="runs/<run_id>/ folder (holds run_state.json)")
+    help_text = "runs/<run_id>/ folder (holds run_state.json)"
+    if prog in ("decide.py", "close.py"):
+        ap.add_argument("--run-dir", required=True, action=LocalRun, help=help_text)
+    else:
+        # Match hooks/gate.py ANY_RUN_OK. Both inspectors generate derived reports only.
+        target = Path if prog in ("view.py", "secret_scan.py") else cli_run_dir
+        ap.add_argument("--run-dir", required=True, type=target, help=help_text)
     return ap
 
 
@@ -351,6 +385,15 @@ def run_cli_args(main: Callable[[Any], int], parser: Any, argv: Sequence[str] | 
 
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
     try:
+        # Only these local commits need an ownership lock. Never lock a warehouse call.
+        if hasattr(args, "_selection") and (parser.prog == "decide.py" or args.apply or args.redact_quoted):
+            from lib import session_scope
+
+            try:
+                with session_scope.local_update(args._selection):
+                    return int(main(args))
+            except session_scope.ScopeError as exc:
+                raise RefusedError(f"Query Trail session check failed ({exc}).") from exc
         return int(main(args))
     except QueryTrailError as exc:
         label = {ExitCode.REFUSED: "REFUSED", ExitCode.FAIL: "FAIL"}.get(exc.exit_code, exc.exit_code.name)

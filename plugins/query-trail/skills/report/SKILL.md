@@ -2,6 +2,7 @@
 name: report
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P11 (Report and close): verdict wording by report.py, secrets scan, manifest seal, G16; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # report (P11)
@@ -46,7 +47,7 @@ Start with where things are (Max asked "how can I read the output?" and "where a
 
 Then quote the verdict line of `report.md` verbatim, with its labels, the independence level, pin status, confidence level and the checks not run at the level. Do not paraphrase, soften or strengthen it. With `reference: none` the limitation reads "No reference was supplied (reference: none at G1a), so accuracy against an outside number was not tested; the verdict is about internal consistency only." (when run_config.json has no `reference` block at all it reads "No reference was declared (reference: none), ..."): it follows from his choice and is not a finding against the run; say it that way. Read the per-unit coverage lines of the sample section with it: what the trace compared against what, and what it did not recompute from source. Sampling is a separate dimension: "; sampling incomplete: ..." or "; sampling: step-to-step only" qualifies the verdict without changing it, and while it stands the report never says "verified" or "traced". "Not reconciled" comes only from a whole-vs-parts FAIL or INCONCLUSIVE, a reference that disagrees and was not accepted at G4, or a required P6, P8 (trace FAIL) or P9 check that failed or did not run without a G8 reason.
 
-Before `close.py`, set P11 to done: `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/lib/state.py" --state "$RUN/run_state.json" set --phase P11 --status done`; `close.py` refuses while P11 is in progress. Retention: `close.py --run-dir "$RUN"` lists what is past `retention_until` (dry run). Deletion is `close.py --apply`, run by Max only; no scheduled task is registered.
+Before `close.py`, set P11 to done: `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/lib/state.py" --state "<absolute path to run_state.json>" set --phase P11 --status done`; `close.py` refuses while P11 is in progress. Retention: `close.py --run-dir "$RUN"` lists what is past `retention_until` (dry run). Deletion is `close.py --apply`, run by Max only; no scheduled task is registered.
 
 ## Never
 

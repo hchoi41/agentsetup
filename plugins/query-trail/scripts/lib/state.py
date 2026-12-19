@@ -30,8 +30,8 @@ GATE_PHASES, ORCHESTRATOR_GATES and REQUEST_GATES below are the gate maps decide
 (blocked_reason, blocked_utc); the Stop hook then lets the turn end while Max fixes the cause. Any later `set`
 clears it.
 
-`activate` writes <QT_HOME>/active_run.json (QT_HOME defaults to %USERPROFILE%/.query-trail, beside the
-env files): the hooks then confine writes to that run folder and the Stop hook checks its open gates.
+`activate` writes <QT_HOME>/active_run.json for legacy scripts only. Host policy is now bound by
+session.py for the calling session. A shared pointer alone cannot activate installed hooks.
 """
 from __future__ import annotations
 
@@ -202,7 +202,7 @@ def qt_home() -> Path:
 
 
 def activate(run_dir: Path, home: Path | None = None) -> Path:
-    """Point the hooks at `run_dir` (it must hold a valid run_state.json); return the pointer path.
+    """Point the legacy CLI at `run_dir` (it must hold a valid run_state.json); return the pointer path.
 
     `home` (run_init.py --home) overrides <QT_HOME>; the hooks read QT_HOME, so the two must agree.
     """
@@ -337,7 +337,15 @@ def _cli(argv: Sequence[str]) -> int:
                 raise StateError(f"{path} already exists; a new run needs a new folder")
             write_state(path, new_state(a.run_id, a.level))
         else:
-            _set(path, a)
+            from lib import session_scope
+
+            try:
+                with session_scope.state_update(path) as target:
+                    _set(target, a)
+            except session_scope.ScopeError as exc:
+                raise StateError(f"Query Trail session check failed ({exc}).") from exc
+            except OSError as exc:
+                raise StateError(f"Query Trail state update failed ({exc}).") from exc
     except RefusedError as exc:
         sys.stderr.write(f"REFUSED: {exc}\n")
         return int(exc.exit_code)
