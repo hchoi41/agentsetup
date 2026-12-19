@@ -17,7 +17,7 @@ Run `session.py check` by itself as defined by the run skill. Use the full, quot
 If called separately or detached, leave the files alone. Resume at P10 via the explicit run
 skill and repeat activation and verification there. The rename command never attaches hooks.
 Use the run skill's question and pause procedure when an in-turn question tool is unavailable.
-After a verified answer, restore `state.py --state "$RUN/run_state.json" set --status in_progress`
+After a verified answer, restore `state.py --state "<absolute path to run_state.json>" set --status in_progress`
 before the phase check below. A pending question stays at `waiting_gate` until Max answers.
 
 `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/lib/state.py" --state "$RUN/run_state.json" check --phase P10` — exit 2: tell Max the run is not at P10 and stop.

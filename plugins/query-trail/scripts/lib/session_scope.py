@@ -39,10 +39,18 @@ def binding_path(session_id: str) -> Path:
 
 def binding_bytes(session_id: str) -> bytes | None:
     """Capture one activation, even when its JSON needs recovery."""
+    path = binding_path(session_id)
     try:
-        return binding_path(session_id).read_bytes()
+        return path.read_bytes()
     except FileNotFoundError:
-        return None
+        # A process may have stopped after reserving this session but before
+        # publishing its binding. Only a truly idle session may skip the hooks.
+        try:
+            path.with_suffix(".claim").lstat()
+        except FileNotFoundError:
+            return None
+        raise ScopeError("Activation is incomplete. Detach this session from a separate terminal "
+                         "using the same QT_HOME, then activate it again.") from None
 
 
 def lookup(session_id: str, *, snapshot: bytes | None = None) -> dict | None:

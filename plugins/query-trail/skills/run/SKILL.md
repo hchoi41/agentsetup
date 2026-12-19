@@ -38,12 +38,16 @@ Scripts decide; Max decides at gates. Never run SQL, edit an artifact, skip a ga
 
 **Names.** `PLUGIN`: two folders above this skill's base directory. `QT_PY`: the pinned interpreter (the environment variable `QT_PY`; `QC_PY`, the name in the research `bq_env.sh`, is accepted as an alias). `QT_HOME`: the environment variable, else `%USERPROFILE%\.query-trail` (holds `env/`, `runs/`, `sessions/`). Use QT_HOME with forward slashes under Git Bash (`C:/Users/<you>/.query-trail`, never a mix of `\` and `/`): `ls` and `cat` on a mixed path fail there, while the Python scripts read either form. `run_init.py` prints `RUN=` and `QT_HOME=` in that form; reuse those lines. `RUN`: from `run=`: a value that names an existing folder, or contains `/`, `\` or a drive letter, is that folder; any other value is a run id and `RUN` is `<QT_HOME>/runs/<id>/` (whether or not it exists yet). Without `run=`, ask Max for a run id (letters, digits, `_`, `-`). `ENV_FILE`: the env file Max names, else `<QT_HOME>/env/<env>.json`. A script call is `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/<script>.py" --run-dir "$RUN" ...`, with `--env-file "$ENV_FILE"` when it touches BigQuery. `state.py` means `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/lib/state.py"`.
 
-For warehouse commands, replace the placeholder `"$RUN"` in every phase example
-with the quoted, literal absolute path printed by `run_init.py`. On resume, use
-the absolute directory you activated. Run one warehouse script per tool call.
-The host checks the visible path before shell expansion and the script checks
-the resolved path in a bound host session. This also covers calls via
-`python -m` or a variable pointing at the plugin.
+Use literal absolute paths in each command the host checks. Replace every
+RUN placeholder in the phase instructions before submitting the command.
+A shell-local variable may be unavailable to the hook.
+
+- For `--run-dir`, use the quoted absolute folder printed by `run_init.py` or the folder you resumed.
+- For `--state`, use the quoted absolute path to that folder's `run_state.json`.
+  Every `set` below means `state.py --state "<absolute path to run_state.json>" set`.
+  Apply this to phase transitions, status changes and `--blocked` messages.
+- Run one warehouse script per tool call. The hook checks the visible folder.
+  The script verifies the expanded argument and the current session again.
 
 ## Activation and exit
 
@@ -100,11 +104,11 @@ Before the first P1 step, unless `RUN/00_question.txt` exists: ask Max for his q
 
 Only when he asks what to include, answer in a second paragraph, then ask the same question again: the question in one sentence; the metric and how it is computed; numerator and denominator and who is counted in each; the ratio type (cohort, flow, share, per_entity, none); the chain of ratios that multiply back to the metric, if there is one; pooled or within-entity weighting; the reference to compare with and its tolerance; the headline claim; anything that must not be counted. None of these is needed now.
 
-Save his answer unchanged to `RUN/00_question.txt` (UTF-8, LF; never shortened, translated or completed by you; with "Reuse", the previous file's text byte for byte) and hand that file to the `card` skill, which drafts both cards from it and quotes it. Fields he left out stay blank: the card skill asks for exactly those when `card_freeze.py` lists them. "Pause here": `state.py --state "$RUN/run_state.json" set --blocked "waiting for Max's question"` (the Stop hook then lets the turn end) and stop. `00_question.txt` is frozen at G1a with the cards.
+Save his answer unchanged to `RUN/00_question.txt` (UTF-8, LF; never shortened, translated or completed by you; with "Reuse", the previous file's text byte for byte) and hand that file to the `card` skill, which drafts both cards from it and quotes it. Fields he left out stay blank: the card skill asks for exactly those when `card_freeze.py` lists them. "Pause here": `state.py --state "<absolute path to run_state.json>" set --blocked "waiting for Max's question"` (the Stop hook then lets the turn end) and stop. `00_question.txt` is frozen at G1a with the cards.
 
 ## Walk
 
-For each phase up to P11, one phase at a time: `state.py --state "$RUN/run_state.json" set --phase Pn --status in_progress`, read and follow the corresponding phase file (`query-trail:preflight` P0, `card` P1, `discover` P2, `pin` P3, `author` P4, `decompose` P5, `run-steps` P6, `reconcile` P7, `sample` P8, `logic` P9, `rename` P10 with Max’s G5 decision, `report` P11), then `set --status done`. A re-work route (for example back to P5) is `set --phase P5`; the state becomes pending.
+For each phase up to P11, one phase at a time: `state.py --state "<absolute path to run_state.json>" set --phase Pn --status in_progress`, read and follow the corresponding phase file (`query-trail:preflight` P0, `card` P1, `discover` P2, `pin` P3, `author` P4, `decompose` P5, `run-steps` P6, `reconcile` P7, `sample` P8, `logic` P9, `rename` P10 with Max’s G5 decision, `report` P11), then `set --status done`. A re-work route (for example back to P5) is `set --phase P5`; the state becomes pending.
 
 **P10 stays in this verified run.** G5 has a single closing decision for the whole
 rename plan. Use `set --status waiting_gate` to ask Max whether to rename or skip.
@@ -154,7 +158,7 @@ What still depends on this skill: code cannot verify a person. `--by` is free te
 
 ## Failure routing
 
-**Any non-zero exit (1, 2 or 4) that stops the phase:** leave the phase `in_progress` (if it is `waiting_gate`, because the failure came while a gate was being answered, first set it back with `state.py --state "$RUN/run_state.json" set --status in_progress`: `--blocked` is refused in any other status), record it with `state.py --state "$RUN/run_state.json" set --blocked "<script> exit <n>: <the stderr reason>"` (the Stop hook then lets the turn end), and tell Max the reason (never edit a script-owned file). After the fix, rerun the script (any `state.py set` clears the blocked reason).
+**Any non-zero exit (1, 2 or 4) that stops the phase:** leave the phase `in_progress` (if it is `waiting_gate`, because the failure came while a gate was being answered, first set it back with `state.py --state "<absolute path to run_state.json>" set --status in_progress`: `--blocked` is refused in any other status), record it with `state.py --state "<absolute path to run_state.json>" set --blocked "<script> exit <n>: <the stderr reason>"` (the Stop hook then lets the turn end), and tell Max the reason (never edit a script-owned file). After the fix, rerun the script (any `state.py set` clears the blocked reason).
 
 Exit 1, route per phase:
 

@@ -93,6 +93,10 @@ Only one session can own a run at a time. Separate runs can proceed concurrently
 A temporary `.<run folder>.query-trail-owner` file sits next to the run directory.
 An allowed Stop or explicit detachment releases ownership. After an interrupted
 session, use the original session ID and `QT_HOME` to detach before resuming.
+If activation stops between the reservation and the session file, tools in that
+session are refused. In a separate terminal with the same QT_HOME, run
+`python -I -B "<installed plugin>/scripts/session.py" deactivate --session-id "<original session ID>"`
+using the actual plugin path and the affected session ID. Reactivate and check the run.
 Do not delete a live owner's marker. At P10 the run asks Max about renaming and
 uses the rename procedure in place. A new skill invocation is unnecessary.
 
@@ -109,7 +113,10 @@ and QT_HOME in the command environment. Without the owning session, a claimed
 folder is unavailable for changes. Standalone commands still work on unclaimed
 runs. The viewer and secret scanner can generate their derived reports for other runs.
 
-For the separate check, run the installed session.py directly with its quoted absolute path.
+For every state write, give `--state` the quoted absolute path to the run's
+`run_state.json`, including phase changes and `set --blocked`. Shell-local variables
+are unavailable to the hook. For the separate check, run the installed session.py
+directly with its quoted absolute path.
 Give the quoted absolute run folder and the actual host ID if an ID is required. Piping,
 printing or chaining commands is insufficient. Only a successful check in this activation
 can complete the receipt. Keep a single warehouse script in each tool call.

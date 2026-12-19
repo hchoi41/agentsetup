@@ -239,6 +239,60 @@ class ActivationTests(unittest.TestCase):
             self.session("deactivate", sid=sid)
         self.assertFalse(list(sessions.iterdir()))
 
+    def test_unpublished_reservation_refuses_only_its_owner_until_recovered(self):
+        # Simulate interruption after _acquire and before JSON publication.
+        reserve = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from lib import session_scope as scope
+with scope._change_lock():
+    path = scope.binding_path("host-A")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    scope._acquire(path, Path(sys.argv[2]).resolve())
+"""
+        self.execute(["-c", reserve, SESSION.parent, self.a])
+        folder = self.home / "sessions"
+        claim, = folder.glob("*.claim")
+        marker = self.a.with_name(".A.query-trail-owner")
+        saved = (claim.read_bytes(), marker.read_bytes())
+        self.assertFalse(claim.with_suffix(".json").exists())
+        for shell in ("Bash", "PowerShell"):
+            with self.subTest(shell=shell):
+                self.hook("gate", shell, command="git status", expected=2)
+                self.hook("gate", shell, command="bq query 'SELECT 1'", expected=2)
+                self.hook("gate", shell, sid="host-B", command="git status")
+        self.hook("edit_guard", "Edit", file_path=str(self.a / "notes.md"), expected=2)
+        self.session("activate", self.a, sid="host-B", expected=2)
+        self.session("check", self.a, expected=2)
+        self.assertEqual(saved, (claim.read_bytes(), marker.read_bytes()))
+        self.session("deactivate", sid="host-A")
+        self.assertFalse(claim.exists())
+        self.assertFalse(marker.exists())
+        self.hook("gate", "Bash", command="git status")
+        self.session("activate", self.a, sid="host-B")
+        self.session("deactivate", sid="host-B")
+
+    def test_written_state_instructions_work_without_an_exported_run(self):
+        self.env.pop("RUN", None)
+        self.session("activate", self.a)
+        state = SESSION.parent / "lib" / "state.py"
+        path = self.a / "run_state.json"
+        for key in ("run", "rename", "report"):
+            doc = (PLUGIN / "skills" / key / "SKILL.md").read_text(encoding="utf-8")
+            self.assertNotIn('--state "$RUN/run_state.json" set', doc)
+            self.assertIn('--state "<absolute path to run_state.json>" set', doc)
+        for shell in ("Bash", "PowerShell"):
+            with self.subTest(shell=shell):
+                for flag, value in (("--status", "in_progress"), ("--blocked", "preflight.py exit 2: incomplete")):
+                    command = f'python "{state}" --state "{path}" set {flag} "{value}"'
+                    self.hook("gate", shell, command=command)
+                    self.execute([state, "--state", path, "set", flag, value])
+                self.assertEqual(read(path)["blocked_reason"], "preflight.py exit 2: incomplete")
+                self.hook("gate", shell, command=f'python "{state}" --state "$RUN/run_state.json" '
+                          'set --status in_progress', expected=2)
+        self.session("deactivate")
+
     def test_lost_ownership_neither_passes_nor_removes_other_claim(self):
         self.session("activate", self.a)
         marker, = self.a.parent.glob(".*.query-trail-owner")
