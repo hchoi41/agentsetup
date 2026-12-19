@@ -12,7 +12,6 @@ rem or turn its own option error (exit 2) into what looks like a policy refusal.
 for %%P in (python.exe) do set "runtime=%%~$PATH:P"
 for %%P in (py.exe) do set "launcher=%%~$PATH:P"
 if not defined runtime goto try_launcher
-if /i "%runtime%"=="%LOCALAPPDATA%\Microsoft\WindowsApps\python.exe" goto try_launcher
 "%runtime%" -I -S -X utf8 -B -c "import sys; sys.exit(sys.version_info < (3, 10))" <nul >nul 2>&1
 if not "%ERRORLEVEL%"=="0" goto try_launcher
 "%runtime%" -I -X utf8 -B "%~dp0%handler%"
@@ -26,6 +25,8 @@ if not "%ERRORLEVEL%"=="0" goto missing_runtime
 
 :result
 set "code=%ERRORLEVEL%"
+rem Setup checks can only warn. A Python file-open error is not a policy denial.
+if "%code%"=="2" exit /b 1
 exit /b %code%
 
 :invalid

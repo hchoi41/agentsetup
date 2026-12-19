@@ -110,3 +110,86 @@ try {
                           env=dict(os.environ, ROTM_TEST_WORKER=str(worker)),
                           capture_output=True, timeout=30)
     assert proc.returncode == 0 and proc.stdout.strip() == b"OK", (proc.stderr, proc.stdout)
+
+
+@pytest.mark.parametrize("shell", ["powershell.exe", "pwsh.exe"])
+def test_only_skip_inside_borders_missing_from_the_range(shell):
+    exe = shutil.which(shell)
+    if not exe:
+        pytest.skip("Windows PowerShell or PowerShell 7 not installed")
+    worker = Path(__file__).resolve().parents[1] / "lib" / "excel_job.ps1"
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$errors = $null
+$tree = [System.Management.Automation.Language.Parser]::ParseFile(
+    $env:ROTM_TEST_WORKER, [ref]$null, [ref]$errors)
+if ($errors) { throw $errors[0] }
+foreach ($name in @('Get-Opt', 'List-Of', 'Apply-Look', 'Set-LoadedRangeLook')) {
+    $helper = $tree.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+            $node.Name -eq $name
+    }, $false)
+    if ($null -eq $helper) { throw "missing $name" }
+    . ([scriptblock]::Create($helper.Extent.Text))
+}
+function Start-Sleep([int]$Milliseconds) { $script:delays++ }
+$borders = [pscustomobject]@{}
+$borders | Add-Member -MemberType ScriptMethod -Name Item -Value {
+    param($index)
+    if ($index -eq $script:inside) {
+        $script:attempts++
+        if ($script:attempts -le $script:busy) { throw 'busy inside border' }
+        return $script:line
+    }
+    $script:edges++
+    return [pscustomobject]@{LineStyle=0; Weight=0}
+}
+$columns = [pscustomobject]@{}
+$columns | Add-Member -MemberType ScriptMethod -Name Item -Value {
+    param($index)
+    return [pscustomobject]@{DataBodyRange = $script:body}
+}
+$table = [pscustomobject]@{ListColumns=$columns}
+foreach ($insideIndex in @(11,12)) {
+    $script:inside = $insideIndex
+    $edge = if ($insideIndex -eq 11) { 7 } else { 9 }
+    $look = @{border=@{side=@{indices=@($edge, $insideIndex);line=1;weight=2;color=$null}}}
+    foreach ($size in @(2, 1)) {
+        $rows = if ($insideIndex -eq 12) { $size } else { 1 }
+        $width = if ($insideIndex -eq 11) { $size } else { 1 }
+        $script:body = [pscustomobject]@{Borders=$borders; Rows=@{Count=$rows}; Columns=@{Count=$width}}
+        foreach ($busyCount in @(2, 5)) {
+            $script:busy = $busyCount
+            $script:line = [pscustomobject]@{LineStyle=0; Weight=0}
+            $script:attempts = 0
+            $script:delays = 0
+            $script:edges = 0
+            $failed = $false
+            try {
+                if (-not (Set-LoadedRangeLook $table 1 $look)) { throw 'range skipped' }
+            } catch {
+                if ($_.Exception.Message -notmatch 'busy inside border') { throw }
+                $failed = $true
+            }
+            if ($size -eq 1) {
+                if ($failed -or $script:attempts -or $script:delays -or $script:edges -ne 1) {
+                    throw 'unavailable inside border was accessed'
+                }
+            } elseif ($busyCount -eq 2) {
+                if ($failed -or $script:attempts -ne 3 -or $script:delays -ne 2 -or
+                    $script:line.LineStyle -ne 1 -or $script:line.Weight -ne 2) {
+                    throw 'transient inside border failure was not retried'
+                }
+            } elseif (-not $failed -or $script:attempts -ne 5 -or $script:delays -ne 4) {
+                throw 'permanent inside border failure was hidden'
+            }
+        }
+    }
+}
+'OK'
+"""
+    proc = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", script],
+                          env=dict(os.environ, ROTM_TEST_WORKER=str(worker)),
+                          capture_output=True, timeout=30)
+    assert proc.returncode == 0 and proc.stdout.strip() == b"OK", (proc.stderr, proc.stdout)

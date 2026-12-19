@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
+import venv
 
 import pytest
 
@@ -29,7 +31,7 @@ def test_windows_commands_keep_the_original_handler_and_python_flags():
                 ("PostToolUse", "audit_on_write"), ("PostToolUseFailure", "audit_on_write"),
                 ("Stop", "finish_check")]
     launcher = (HOOKS / "run_windows.cmd").read_text(encoding="ascii")
-    assert '-I -X utf8 -B "%~dp0%handler%"' in launcher
+    assert '-I -X utf8 -B "%~dp0run_windows.py" "%handler%"' in launcher
     names = []
     for event, handler in commands():
         match = re.fullmatch(
@@ -82,14 +84,17 @@ def test_batch_file_has_only_crlf_ends():
 
 
 @pytest.mark.skipif(os.name != "nt", reason="native Windows shell")
-@pytest.mark.parametrize("failure", ["no_runtime", "missing_handler", "missing_import"])
+@pytest.mark.parametrize("failure", ["no_runtime", "missing_handler", "missing_import", "syntax_error"])
 def test_startup_errors_only_warn_in_models(tmp_path, failure):
     # Use the real batch file in a private copy. The bare handler cannot import
     # _hooklib, which exits 3 before consuming the event on stdin.
     hooks = tmp_path / "plugin with spaces" / "hooks"
     hooks.mkdir(parents=True)
     shutil.copyfile(HOOKS / "run_windows.cmd", hooks / "run_windows.cmd")
-    if failure != "missing_handler":
+    shutil.copyfile(HOOKS / "run_windows.py", hooks / "run_windows.py")
+    if failure == "syntax_error":
+        (hooks / "contract_gate.py").write_text("if :\n", encoding="ascii")
+    elif failure != "missing_handler":
         shutil.copyfile(HOOKS / "contract_gate.py", hooks / "contract_gate.py")
     env = os.environ.copy()
     if failure == "no_runtime":
@@ -107,6 +112,14 @@ def test_startup_errors_only_warn_in_models(tmp_path, failure):
         (tmp_path, {"tool_input": {"file_path": str(nested / "uncreated.csv")}}, 1),
         (tmp_path, {"tool_input": {"notebook_path": str(nested / "analysis.ipynb")}}, 1),
     ]
+    if failure == "no_runtime" and len(nested.drive) == 2:
+        for prefix in ("/mnt/", "/cygdrive/"):
+            alias = prefix + nested.drive[0].lower() + nested.as_posix()[2:]
+            cases.append((tmp_path, {"cwd": alias}, 1))
+            cases.append((tmp_path, {"tool_input": {"file_path": alias + "/test.csv"}}, 1))
+        # The event's cwd can be the drive root and the filename relative to that root.
+        cases.append((tmp_path, {"cwd": "/" + nested.drive[0],
+                                 "tool_input": {"file_path": nested.as_posix()[3:] + "/a.csv"}}, 1))
     shell = str(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe")
     for cwd, event, expected in cases:
         run = subprocess.run([shell, "/d", "/c", str(hooks / "run_windows.cmd"), "contract_gate.py"],
@@ -127,6 +140,7 @@ def test_startup_errors_only_warn_in_models(tmp_path, failure):
 def test_started_handler_code_is_preserved(tmp_path, status):
     cmd = tmp_path / "run_windows.cmd"
     shutil.copyfile(HOOKS / cmd.name, cmd)
+    shutil.copyfile(HOOKS / "run_windows.py", tmp_path / "run_windows.py")
     (tmp_path / "contract_gate.py").write_text(
         "import sys\nassert sys.stdin.read() == 'event'\nraise SystemExit(" + str(status) + ")\n",
         encoding="ascii")
@@ -134,3 +148,43 @@ def test_started_handler_code_is_preserved(tmp_path, status):
     run = subprocess.run([shell, "/d", "/c", str(cmd), "contract_gate.py"], cwd=tmp_path,
                          input=b"event", capture_output=True, timeout=20)
     assert run.returncode == status and not (run.stdout or run.stderr)
+
+
+@pytest.mark.skipif(os.name != "nt" or sys.version_info < (3, 11), reason="Windows Python 3.11+")
+def test_windowsapps_interpreter_is_probed_instead_of_ignored(tmp_path):
+    # Simulate a functional Microsoft Store alias without installing a Store app.
+    local = tmp_path / "local"
+    prefix = local / "Microsoft"
+    venv.EnvBuilder(with_pip=False).create(prefix)
+    apps = prefix / "WindowsApps"
+    apps.mkdir()
+    shutil.copyfile(prefix / "Scripts/python.exe", apps / "python.exe")
+    env = dict(os.environ, LOCALAPPDATA=str(local), PATH=str(apps))
+    cmd = tmp_path / "run_windows.cmd"
+    for item in ("run_windows.cmd", "run_windows.py"):
+        shutil.copyfile(HOOKS / item, tmp_path / item)
+    (tmp_path / "contract_gate.py").write_text(
+        "import sys\nassert sys.stdin.read() == 'event'\nraise SystemExit(2)\n", encoding="ascii")
+    shell = str(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe")
+    run = subprocess.run([shell, "/d", "/c", str(cmd), "contract_gate.py"], cwd=tmp_path,
+                         env=env, input=b"event", capture_output=True, timeout=20)
+    assert run.returncode == 2 and not (run.stderr or run.stdout)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows shell")
+@pytest.mark.parametrize("inside", [False, True])
+def test_direct_failure_exit_is_not_reported_twice(tmp_path, inside):
+    # The shared hook runner uses os._exit, bypassing SystemExit on internal errors.
+    for item in ("run_windows.cmd", "run_windows.py"):
+        shutil.copyfile(HOOKS / item, tmp_path / item)
+    if inside:
+        (tmp_path / "rotm_model.json").write_text("{}", encoding="ascii")
+    script = ("import os, sys\nsys.stdin.read()\n"
+              "sys.stderr.write('warning\\n')\nsys.stderr.flush()\nos._exit(1)\n"
+              if inside else "import os\nos._exit(0)\n")
+    (tmp_path / "contract_gate.py").write_text(script, encoding="ascii")
+    shell = str(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe")
+    run = subprocess.run([shell, "/d", "/c", str(tmp_path / "run_windows.cmd"), "contract_gate.py"],
+                         cwd=tmp_path, input=b"{}", capture_output=True, timeout=20)
+    assert run.returncode == int(inside) and not run.stdout
+    assert run.stderr.splitlines() == ([b"warning"] if inside else [])

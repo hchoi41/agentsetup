@@ -347,20 +347,19 @@ function Apply-Look($r, $spec) {
     if ($null -ne $border) {
         foreach ($side in $border.Keys) {
             $bspec = $border[$side]
-            $first = $true
             foreach ($idx in (List-Of $bspec 'indices')) {
-                # The first index is the outer edge; the second (inside lines) does not exist on a
-                # one-row or one-column range, so its failure is ignored.
-                try {
-                    $b = $r.Borders.Item([int]$idx)
-                    if ([int]$bspec['line'] -eq -4142) { $b.LineStyle = -4142 }
-                    else {
-                        $b.LineStyle = [int]$bspec['line']
-                        $b.Weight = [int]$bspec['weight']
-                        if ($null -ne $bspec['color']) { $b.Color = (To-BGR ([string]$bspec['color'])) }
-                    }
-                } catch { if ($first) { throw } }
-                $first = $false
+                # A single column has no inside vertical line (11). A single row
+                # has no inside horizontal line (12). Other COM errors must surface
+                # so Set-LoadedRangeLook can reacquire and retry the range.
+                if ([int]$idx -eq 11 -and $r.Columns.Count -eq 1) { continue }
+                if ([int]$idx -eq 12 -and $r.Rows.Count -eq 1) { continue }
+                $b = $r.Borders.Item([int]$idx)
+                if ([int]$bspec['line'] -eq -4142) { $b.LineStyle = -4142 }
+                else {
+                    $b.LineStyle = [int]$bspec['line']
+                    $b.Weight = [int]$bspec['weight']
+                    if ($null -ne $bspec['color']) { $b.Color = (To-BGR ([string]$bspec['color'])) }
+                }
             }
         }
     }

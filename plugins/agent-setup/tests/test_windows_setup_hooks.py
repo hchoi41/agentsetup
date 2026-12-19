@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 HOOKS = Path(__file__).resolve().parents[1] / "hooks"
@@ -59,6 +60,20 @@ class WindowsSetupTests(unittest.TestCase):
                 response = json.loads(run.stdout)
                 self.assertTrue(response["systemMessage"])
                 self.assertNotIn("permissionDecision", response["hookSpecificOutput"])
+
+    @unittest.skipUnless(os.name == "nt", "native Windows shell")
+    def test_setup_never_returns_a_policy_refusal_for_a_python_open_error(self):
+        # Simulate Python's error code when a checked file becomes unavailable.
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            cmd = root / "run_windows.cmd"
+            shutil.copyfile(HOOKS / cmd.name, cmd)
+            shell = str(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe")
+            for hook in ("scrub_launch.py", "codex_sandbox.py"):
+                (root / hook).write_text("raise SystemExit(2)\n", encoding="ascii")
+                run = subprocess.run([shell, "/d", "/c", str(cmd), hook], cwd=root,
+                                     input=b"{}", capture_output=True, timeout=10)
+                self.assertEqual(run.returncode, 1, run.stderr)
 
 
 if __name__ == "__main__":
