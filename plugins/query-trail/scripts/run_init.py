@@ -13,7 +13,8 @@
    level 90, stream 10 M rows or 1 GB; retention 6 months; reference none; owner_mode null; required_checks
    null (the spec 6.4 default); author mode single; digest route local; sample N 60. The file is validated
    against the schema before anything is written. G0a is not written: Max answers it at P0 (decide.py).
-4. Activates the run (<QT_HOME>/active_run.json, read by the hooks) and prints the next commands.
+4. The run skill uses --no-activate, then binds only the calling session. Standalone invocations without
+   that flag retain the legacy active_run.json pointer for compatibility.
    Fix r11 L7 (live run 06): it prints `RUN=<folder>` and `QT_HOME=<folder>` with forward slashes (the form Git Bash
    and the Python scripts both read), and the next commands in that form; when QT_HOME was given with backslashes
    (--home or the environment variable) one line says to use the forward-slash form.
@@ -97,6 +98,7 @@ def interpreter() -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="run_init.py", description="create a query-trail run (spec v2 1.6)")
     ap.add_argument("--run-id", required=True)
+    ap.add_argument("--no-activate", action="store_true", help="create without changing the legacy global pointer")
     ap.add_argument("--level", default="60", help="60..100 or quick, medium, high, extra high, max")
     ap.add_argument("--home", default=None, help="QT_HOME (default: QT_HOME env var, else ~/.query-trail)")
     ap.add_argument("--env", default=None, help="env name: <QT_HOME>/env/<env>.json")
@@ -120,10 +122,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         run.mkdir(parents=True)
         state.write_state(state.state_path(run), st)
         runctx.write_json(run / runctx.RUN_CONFIG, cfg)
-        ptr = state.activate(run, home)
+        ptr = None if a.no_activate else state.activate(run, home)
         py, plugin = interpreter(), runctx.PLUGIN_ROOT
-        print(f"run_init.py: run {a.run_id} created at {run} (level {level}, env {env_name}); "
-              f"active run: {ptr}")
+        print(f"run_init.py: run {a.run_id} created at {run} (level {level}, env {env_name}); " +
+              (f"legacy pointer: {ptr}" if ptr else "activate this session separately"))
         fwd = lambda p: Path(p).as_posix()  # noqa: E731 - fix r11 L7: one form for Git Bash and Python alike
         print(f"RUN={fwd(run)}")
         print(f"QT_HOME={fwd(home)}")
@@ -132,7 +134,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"note: QT_HOME was given with backslashes; under Git Bash use the forward-slash form: "
                   f"QT_HOME={fwd(home)}")
         if a.home and Path(a.home).resolve() != state.qt_home().resolve():
-            print(f"note: set QT_HOME={fwd(home)} for the hooks (they read QT_HOME to find active_run.json)")
+            print(f"note: set QT_HOME={fwd(home)} for session.py and the run skill")
         print("next: in Claude Code run  /query-trail:run run=" + fwd(run) + "  (P0 asks G0a first), or by hand:")
         print(f'  "{fwd(py)}" -I -X utf8 -B "{fwd(plugin / "scripts" / "preflight.py")}" --run-dir "{fwd(run)}" '
               f'--env-file "{fwd(env_path)}"')

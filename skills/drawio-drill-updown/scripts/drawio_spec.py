@@ -2642,8 +2642,21 @@ def theme_line(root):
 
 
 # --------------------------------------------------------------------------- commands
+def read_spec(path):
+    """Fail before opening any output when the input file cannot be read as a diagram spec."""
+    try:
+        with open(path, encoding="utf-8-sig") as stream:
+            spec = json.load(stream)
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise SystemExit("cannot read diagram spec %s: %s" % (path, exc)) from None
+    check_sheet_list(spec)
+    if any(not isinstance(sheet, dict) for sheet in spec["sheets"]):
+        raise SystemExit("each entry in the sheets list must be an object")
+    return spec
+
+
 def cmd_build(a):
-    spec = json.load(open(a.spec, encoding="utf-8"))
+    spec = read_spec(a.spec)
     out = a.out or spec.get("file")
     if not out:
         raise SystemExit("no output path: pass -o or set spec['file']")
@@ -2681,8 +2694,7 @@ def build_document(spec, cli_theme=None, cli_max_colours=None, compilers=None):
 
 def cmd_add(a):
     start = WARNINGS[0]
-    spec = json.load(open(a.spec, encoding="utf-8"))
-    check_sheet_list(spec)      # nothing to add: stop before the file is read, backed up or written
+    spec = read_spec(a.spec)
     root = read_file(a.into)
     index = sheet_index(root)
     existing, existing_ids = index["names"], index["ids"]

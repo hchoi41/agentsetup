@@ -30,8 +30,8 @@ GATE_PHASES, ORCHESTRATOR_GATES and REQUEST_GATES below are the gate maps decide
 (blocked_reason, blocked_utc); the Stop hook then lets the turn end while Max fixes the cause. Any later `set`
 clears it.
 
-`activate` writes <QT_HOME>/active_run.json (QT_HOME defaults to %USERPROFILE%/.query-trail, beside the
-env files): the hooks then confine writes to that run folder and the Stop hook checks its open gates.
+`activate` writes <QT_HOME>/active_run.json for legacy scripts only. Host policy is now bound by
+session.py for the calling session. A shared pointer alone cannot activate installed hooks.
 """
 from __future__ import annotations
 
@@ -202,7 +202,7 @@ def qt_home() -> Path:
 
 
 def activate(run_dir: Path, home: Path | None = None) -> Path:
-    """Point the hooks at `run_dir` (it must hold a valid run_state.json); return the pointer path.
+    """Point the legacy CLI at `run_dir` (it must hold a valid run_state.json); return the pointer path.
 
     `home` (run_init.py --home) overrides <QT_HOME>; the hooks read QT_HOME, so the two must agree.
     """

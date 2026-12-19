@@ -2,6 +2,7 @@
 name: sample
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P8 (Sample and trace): salted hash-rank draw, key-bounded lookups to source, one sentence per sampled row; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # sample (P8)

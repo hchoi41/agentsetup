@@ -44,6 +44,11 @@
       "name": "fool-proof-reader",
       "source": "./plugins/fool-proof-reader",
       "description": "Verify analytical conclusions with seven skills. Choose checks, apply governing rules, compare records, trace errors and reproduce calculations in Excel and R."
+    },
+    {
+      "name": "query-trail",
+      "source": "./plugins/query-trail",
+      "description": "Check a BigQuery analysis with explicit approval gates. Installed sessions stay idle until you start a run."
     }
   ]
 }

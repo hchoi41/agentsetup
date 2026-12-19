@@ -1,13 +1,12 @@
 """Shared helpers for the query-trail hooks (design spec v1 section 1.5; T14 Windows findings).
 
 Stdlib only, so any Python 3.10+ runs them (the hooks never import duckdb or the BigQuery client).
-Hook stdout on Windows is cp1252 (T14 F11), so hooks.json sets PYTHONUTF8=1 and -X utf8, and every
+Hook stdout on Windows is cp1252 (T14 F11), so the run skill sets PYTHONUTF8=1 and -X utf8, and every
 message here is ASCII anyway. PreToolUse exit 2 blocks the call and shows stderr to the model (T14 F4);
 PostToolUse and Stop print a JSON decision on stdout and exit 0.
 
-The active run: scripts/lib/state.py `activate --run-dir R` writes <QT_HOME>/active_run.json
-(QT_HOME defaults to %USERPROFILE%/.query-trail, the folder that already holds the env files, D-12).
-With no active run the hooks protect only files inside folders that hold a run_state.json.
+The installed plugin registers no global handlers. dispatch.py binds one validated session
+and payload before invoking policy code. Only direct, legacy CLI checks use active_run.json.
 """
 from __future__ import annotations
 
@@ -22,8 +21,19 @@ PHASES = tuple(f"P{i}" for i in range(12))
 STATUSES = ("pending", "in_progress", "waiting_gate", "done", "failed")
 
 
+_bound: tuple[dict[str, Any], Path] | None = None
+
+
+def bind_session(payload: dict[str, Any], run: Path) -> None:
+    """Provide this dispatch's payload and run to all policy modules in this process."""
+    global _bound
+    _bound = payload, run
+
+
 def read_payload() -> dict[str, Any]:
     """The hook input JSON from stdin (UTF-8 bytes, T14 _common.read_input)."""
+    if _bound is not None:
+        return _bound[0]
     raw = sys.stdin.buffer.read().decode("utf-8", "replace")
     try:
         data = json.loads(raw) if raw.strip() else {}
@@ -53,6 +63,8 @@ def qt_home() -> Path:
 
 def active_run() -> Path | None:
     """The active run folder, or None (pointer missing, unreadable, or its folder has no run_state.json)."""
+    if _bound is not None:
+        return _bound[1]
     p = qt_home() / "active_run.json"
     try:
         rd = Path(json.loads(p.read_text(encoding="utf-8-sig"))["run_dir"])

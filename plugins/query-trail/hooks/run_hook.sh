@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # run_hook.sh: fail-closed fallback for the query-trail hooks (design spec v2 section 1.5; fix brief r1 B-M7).
 #
-# hooks.json runs every hook as
+# The run skill invokes each scoped handler with dispatch.py. Direct CLI compatibility uses
 #   PYTHONUTF8=1 python -I -X utf8 -B "${CLAUDE_PLUGIN_ROOT}/hooks/<hook>.py" || "${BASH:-bash}" run_hook.sh $? <hook>.py
 # so this script runs only when `python` did not exit 0. Arguments: the exit code, the hook file name.
 #   - exit 2 from the hook (a block) passes through unchanged;
@@ -18,6 +18,7 @@
 # Claude Code on Windows runs hook commands through Git Bash, which is what this plugin assumes.
 code="${1:-1}"
 hook="${2:-}"
+mode="${3:-}"
 dir="${BASH_SOURCE[0]%/*}"
 case "$code" in
   0|2) exit "$code" ;;
@@ -35,7 +36,11 @@ if [ -z "$payload" ]; then
 fi
 try() {
   "$@" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" </dev/null >/dev/null 2>&1 || return 1
-  PYTHONUTF8=1 "$@" -I -X utf8 -B "$dir/$hook" <<<"$payload"
+  if [ "$mode" = scoped ]; then
+    PYTHONUTF8=1 "$@" -I -X utf8 -B "$dir/dispatch.py" "$hook" <<<"$payload"
+  else
+    PYTHONUTF8=1 "$@" -I -X utf8 -B "$dir/$hook" <<<"$payload"
+  fi
   exit $?
 }
 if [ -n "${QT_PY:-}" ]; then try "$QT_PY"; fi

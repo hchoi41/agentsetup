@@ -2,18 +2,81 @@
 name: run
 description: "Orchestrator of query-trail, invoked by Max only as /query-trail:run [level=60..100 or quick..max] [run=<run id or folder>]. Walks P0 to P11 through the phase skills, stops at every gate to ask Max, resumes from run_state.json."
 disable-model-invocation: true
+hooks:
+  PreToolUse:
+  - matcher: Bash|PowerShell
+    hooks:
+    - type: command
+      command: command -v python >/dev/null && PYTHONUTF8=1 python -I -X utf8 -B "${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py" gate.py || "${BASH:-bash}" "${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh" $? gate.py scoped
+      timeout: 20
+  - matcher: mcp__.*
+    hooks:
+    - type: command
+      command: command -v python >/dev/null && PYTHONUTF8=1 python -I -X utf8 -B "${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py" gate.py || "${BASH:-bash}" "${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh" $? gate.py scoped
+      timeout: 20
+  - matcher: Write|Edit|MultiEdit|NotebookEdit
+    hooks:
+    - type: command
+      command: command -v python >/dev/null && PYTHONUTF8=1 python -I -X utf8 -B "${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py" edit_guard.py || "${BASH:-bash}" "${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh" $? edit_guard.py scoped
+      timeout: 20
+  PostToolUse:
+  - matcher: Bash|PowerShell
+    hooks:
+    - type: command
+      command: command -v python >/dev/null && PYTHONUTF8=1 python -I -X utf8 -B "${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py" csv_check.py || "${BASH:-bash}" "${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh" $? csv_check.py scoped
+      timeout: 30
+  Stop:
+  - hooks:
+    - type: command
+      command: command -v python >/dev/null && PYTHONUTF8=1 python -I -X utf8 -B "${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py" stop_check.py || "${BASH:-bash}" "${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh" $? stop_check.py scoped
+      timeout: 20
 ---
 
 # run: the orchestrator (P0 to P11)
 
 Scripts decide; Max decides at gates. Never run SQL, edit an artifact, skip a gate, or answer one for Max.
 
-**Names.** `PLUGIN`: two folders above this skill's base directory. `QT_PY`: the pinned interpreter (the environment variable `QT_PY`; `QC_PY`, the name in the research `bq_env.sh`, is accepted as an alias). `QT_HOME`: the environment variable, else `%USERPROFILE%\.query-trail` (holds `env/`, `runs/`, `active_run.json`). Use QT_HOME with forward slashes under Git Bash (`C:/Users/<you>/.query-trail`, never a mix of `\` and `/`): `ls` and `cat` on a mixed path fail there, while the Python scripts read either form. `run_init.py` prints `RUN=` and `QT_HOME=` in that form; reuse those lines. `RUN`: from `run=`: a value that names an existing folder, or contains `/`, `\` or a drive letter, is that folder; any other value is a run id and `RUN` is `<QT_HOME>/runs/<id>/` (whether or not it exists yet). Without `run=`, ask Max for a run id (letters, digits, `_`, `-`). `ENV_FILE`: the env file Max names, else `<QT_HOME>/env/<env>.json`. A script call is `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/<script>.py" --run-dir "$RUN" ...`, with `--env-file "$ENV_FILE"` when it touches BigQuery. `state.py` means `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/lib/state.py"`.
+**Names.** `PLUGIN`: two folders above this skill's base directory. `QT_PY`: the pinned interpreter (the environment variable `QT_PY`; `QC_PY`, the name in the research `bq_env.sh`, is accepted as an alias). `QT_HOME`: the environment variable, else `%USERPROFILE%\.query-trail` (holds `env/`, `runs/`, `sessions/`). Use QT_HOME with forward slashes under Git Bash (`C:/Users/<you>/.query-trail`, never a mix of `\` and `/`): `ls` and `cat` on a mixed path fail there, while the Python scripts read either form. `run_init.py` prints `RUN=` and `QT_HOME=` in that form; reuse those lines. `RUN`: from `run=`: a value that names an existing folder, or contains `/`, `\` or a drive letter, is that folder; any other value is a run id and `RUN` is `<QT_HOME>/runs/<id>/` (whether or not it exists yet). Without `run=`, ask Max for a run id (letters, digits, `_`, `-`). `ENV_FILE`: the env file Max names, else `<QT_HOME>/env/<env>.json`. A script call is `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/<script>.py" --run-dir "$RUN" ...`, with `--env-file "$ENV_FILE"` when it touches BigQuery. `state.py` means `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/lib/state.py"`.
+
+## Activation and exit
+
+Use this skill only for a direct request to start or resume Query Trail. Never activate
+while answering an unrelated question, viewing a report or listing skills. Read the phase
+files from `PLUGIN/skills/<name>/SKILL.md` as instructions within this run. They are private
+procedures, so do not ask the host to discover them automatically.
+
+`session.py` means `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/session.py"`.
+In Claude Code append `--session-id "${CLAUDE_SESSION_ID}"` to each session command.
+Codex CLI supplies `CODEX_THREAD_ID` to the tool shell. Omit the flag there.
+Use the host identifier only. Never invent a value or use a different session's identifier.
+
+Claude Code attaches the checks with this invocation. For Codex use a dedicated
+terminal started by `session.py codex`, review its hooks in Codex, then explicitly
+select this skill. Never start an interactive CLI inside another agent. If this is an
+ordinary Codex thread without these checks, give the user the terminal command
+with the actual plugin path and stop before creating or running a query.
+
+On pause, cancellation, an error that ends work, completion or a switch to unrelated
+work, preserve the current phase and any unanswered gate, then run `session.py deactivate`
+for this session. An allowed Stop also detaches. Resume explicitly and repeat activation
+and the check. Never change the legacy global pointer to activate or detach.
+
+## Asking a question in another host
+
+Where this skill or a phase calls for `AskUserQuestion`, use the host’s question tool if it
+has one. Otherwise ask the same question directly in chat with the prescribed options,
+file and gate identifier. Keep the phase and unanswered gate intact. Run `session.py deactivate`
+before yielding the turn. A pause, a timeout and a suggested option supply no answer.
+
+When Max explicitly continues this run, link the reply to that same question and attempt.
+Repeat the separate activation and check calls below before recording his exact answer.
+If the reply could refer to another run or gate, ask which one he meant and keep the gate open.
+Never treat an unrelated reply as permission to resume.
 
 ## Start or resume
 
-1. No `RUN/run_state.json`: `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/run_init.py" --run-id <id> --level <level> --env-file "$ENV_FILE"` (add `--home "$QT_HOME"` when QT_HOME is set; `<id>` is the run id from `run=`, `<level>` from `level=`, default 60). It writes `run_state.json` (P0, pending) and `run_config.json` from the schema defaults (50 GiB per run, 5 GiB per job) and activates the run. The gate hook lets this command through without `--run-dir`. Exit 2: read the reason (bad id or level, env file missing, run exists), fix it, ask again. Exit 0 prints `RUN=<folder>` and `QT_HOME=<folder>` with forward slashes: use those values for `RUN` and `QT_HOME` from here on.
-2. Resuming an existing run: `state.py activate --run-dir "$RUN"` (the hooks confine writes to `RUN`).
+1. No `RUN/run_state.json`: `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/run_init.py" --no-activate --run-id <id> --level <level> --env-file "$ENV_FILE"` (add `--home "$QT_HOME"` when QT_HOME is set; `<id>` is the run id from `run=`, `<level>` from `level=`, default 60). It writes `run_state.json` (P0, pending) and `run_config.json` from the schema defaults (50 GiB per run, 5 GiB per job) without changing the global pointer. The gate hook lets this command through without `--run-dir`. Exit 2: read the reason (bad id or level, env file missing, run exists), fix it, ask again. Exit 0 prints `RUN=<folder>` and `QT_HOME=<folder>` with forward slashes: use those values for `RUN` and `QT_HOME` from here on.
+2. New or resumed run, use two **separate** tool calls. First run `session.py activate --run-dir "$RUN"`, then `session.py check --run-dir "$RUN"`. The second call must observe a fresh PreToolUse dispatch. If either fails, stop before preflight or any warehouse access. If activation succeeded but the check failed, detach and report the missing check. Never approve hooks on the user's behalf.
 3. Resume at the state's phase; an open `gate_request.json` first. Before leaving P2: `discover.py decide` has written `13_table_decision.md` (the packet's table decision; P4 refuses without it). At P3 `pin_plan.py` refreshes it with the pin route it has just written, so P4 needs no second `decide`. If `run_state.json` carries `blocked_reason`, tell Max that reason first and ask whether the cause is fixed before rerunning.
 
 ## The question (before P1)
@@ -30,7 +93,7 @@ Save his answer unchanged to `RUN/00_question.txt` (UTF-8, LF; never shortened, 
 
 ## Walk
 
-For each phase up to P11, one phase at a time: `state.py --state "$RUN/run_state.json" set --phase Pn --status in_progress`, call the phase skill (`query-trail:preflight` P0, `card` P1, `discover` P2, `pin` P3, `author` P4, `decompose` P5, `run-steps` P6, `reconcile` P7, `sample` P8, `logic` P9, Max's `/query-trail:rename` or a skip at P10, `report` P11), then `set --status done`. A re-work route (for example back to P5) is `set --phase P5`; the state becomes pending.
+For each phase up to P11, one phase at a time: `state.py --state "$RUN/run_state.json" set --phase Pn --status in_progress`, read and follow the corresponding phase file (`query-trail:preflight` P0, `card` P1, `discover` P2, `pin` P3, `author` P4, `decompose` P5, `run-steps` P6, `reconcile` P7, `sample` P8, `logic` P9, Max's `/query-trail:rename` or a skip at P10, `report` P11), then `set --status done`. A re-work route (for example back to P5) is `set --phase P5`; the state becomes pending.
 
 **Editing `run_config.json`.** Between G0a and G1a Max may change `run_config.json` (level, author mode, `sample_n`, caps, reference and its provenance, `job_labels`, `pin`): he edits it, or you edit it on his explicit words in this session and say what changed. G1a hashes it (`card_freeze.py`, with the cards); after G1a the edit guard blocks any change, and a changed configuration is a new run. A caps change that answers a preflight refusal is followed by a preflight rerun, which records the new caps in its own attempt file.
 
@@ -93,4 +156,4 @@ Exit 2: the script refused. Stderr says whether a warehouse call was made ("refu
 
 ## End
 
-After P11: `set --phase P11 --status done`, then the report skill's final pair (`secret_scan.py`, then `view.py`: the G16 row came after the earlier scans), `state.py deactivate`. Quote the verdict line of `report.md` verbatim; `close.py --apply` is Max's to run. P11 ends with `view.py` (the report skill): give Max the `view.html` path to open in his browser; `/query-trail:view` renders it again for any run.
+After P11: `set --phase P11 --status done`, then the report skill's final pair (`secret_scan.py`, then `view.py`: the G16 row came after the earlier scans), `session.py deactivate`. Quote the verdict line of `report.md` verbatim; `close.py --apply` is Max's to run. P11 ends with `view.py` (the report skill): give Max the `view.html` path to open in his browser; `/query-trail:view` renders it again for any run.

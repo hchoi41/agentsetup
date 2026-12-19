@@ -40,7 +40,7 @@ import _hooklib as hl  # noqa: E402
 import edit_guard as eg  # noqa: E402
 
 SCRIPTS = hl.PLUGIN_ROOT / "scripts"
-NO_STATE_OK = {"compat_suite.py", "state.py", "run_init.py"}
+NO_STATE_OK = {"compat_suite.py", "state.py", "run_init.py", "session.py"}
 ANY_RUN_OK = {"view.py", "secret_scan.py"}  # round 13 / 15b: they read a run and write only view.html or
 # secret_scan_report.json (both outside the seal), so /query-trail:view may scan and show any run, not just the active one
 VENDOR_CLIS = {"codex", "copilot", "claude", "gemini", "aider"}

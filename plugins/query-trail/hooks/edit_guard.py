@@ -1,7 +1,7 @@
 """edit_guard.py: PreToolUse hook for Write, Edit, MultiEdit and NotebookEdit (design spec v1 section 1.5).
 
 Blocks (exit 2):
-1. while a run is active (<QT_HOME>/active_run.json): any write outside the active run folder, except the
+1. while a run is bound to this session: any write outside the active run folder, except the
    plugin's own tests/ (so a fix to a test can still be made in a build session);
 2. inside any run folder, edits to script-owned or frozen files:
    - always script-owned: manifest.json, manifest.sha256, decisions.csv, run_state.json, gate_request.json,
@@ -135,10 +135,23 @@ def protected(run: Path, rel: Path) -> str | None:
 def main() -> None:
     d = hl.read_payload()
     ti = d.get("tool_input") or {}
-    raw = ti.get("file_path") or ti.get("notebook_path") or ti.get("path")
-    if not raw:
-        hl.allow()
-    target = hl.resolve(str(raw), d.get("cwd"))
+    if d.get("tool_name") == "apply_patch":
+        # Codex emits a single patch for one or more edits, including both paths for a move.
+        headers = ("*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ")
+        paths = [line[len(prefix):].strip() for line in (ti.get("command") or "").splitlines()
+                 for prefix in headers if line.startswith(prefix)]
+        if not paths or not all(paths):
+            hl.deny("Cannot identify the paths in this patch during a Query Trail run.")
+    else:
+        paths = [ti.get("file_path") or ti.get("notebook_path") or ti.get("path")]
+    for raw in paths:
+        if raw:
+            check_target(raw, d.get("cwd"))
+    hl.allow()
+
+
+def check_target(raw: str, cwd: str | None) -> None:
+    target = hl.resolve(str(raw), cwd)
     active = hl.active_run()
     if active is not None and not hl.inside(target, active) and not hl.inside(target, hl.PLUGIN_ROOT / "tests"):
         hl.deny(f"{target.name} is outside the active run folder {active.name}; during a run only the run folder "
@@ -148,7 +161,6 @@ def main() -> None:
         why = protected(run, Path(hl.norm(target)).relative_to(hl.norm(run)))
         if why:
             hl.deny(why + "; scripts write it, Max decides at the gate (decide.py records the decision)")
-    hl.allow()
 
 
 if __name__ == "__main__":

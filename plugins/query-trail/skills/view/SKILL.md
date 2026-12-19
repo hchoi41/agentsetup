@@ -13,7 +13,7 @@ Commands use `QT_PY`, `PLUGIN`, `QT_HOME`, `ENV_FILE` as the run skill defines t
 ## 1. Which run
 
 - `run=` names an existing folder, or contains `/`, `\` or a drive letter: that folder is `RUN`. Any other value is a run id: `RUN` is `<QT_HOME>/runs/<id>/`.
-- No `run=`: the active run (`run_dir` in `<QT_HOME>/active_run.json`); if none is active, the folder under `<QT_HOME>/runs/` whose `run_state.json` was changed last. Say which run you picked.
+- Without a run argument, use the run already identified in this conversation. If the choice is ambiguous, ask for the run ID. Never infer it from a machine-wide pointer or the most recently edited folder. Viewing alone never activates a session.
 
 ## 2. Scan, then render
 

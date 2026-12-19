@@ -2,6 +2,7 @@
 name: author
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P4 (Author): freezes the packet, writes whole query B blind from the packet folder only, optionally a second author's A through spawn_scrubbed.py; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # author (P4)

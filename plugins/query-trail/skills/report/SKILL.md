@@ -2,6 +2,7 @@
 name: report
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P11 (Report and close): verdict wording by report.py, secrets scan, manifest seal, G16; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # report (P11)

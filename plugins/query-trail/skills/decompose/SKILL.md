@@ -2,6 +2,7 @@
 name: decompose
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P5 (Decompose): D0 split of B into one-operation steps, lint, compile with the pin; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # decompose (P5)

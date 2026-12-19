@@ -12,6 +12,8 @@ Commands use `QT_PY`, `PLUGIN`, `RUN` as the run skill defines them.
 
 ## 1. State check (first action)
 
+Only continue within a verified `run` at P10. If the session is detached, ask Max to resume the run first. This command never attaches hooks on its own.
+
 `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/lib/state.py" --state "$RUN/run_state.json" check --phase P10` — exit 2: tell Max the run is not at P10 and stop.
 
 ## 2. Proposals

@@ -2,6 +2,7 @@
 name: card
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P1 (Context and cards): drafts the question and metric cards for Max and hashes them at G1a; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # card (P1)

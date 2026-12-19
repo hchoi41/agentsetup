@@ -2,6 +2,7 @@
 name: pin
 description: "Internal phase of query-trail. Do NOT use for general SQL, 'reconcile' or 'how many' questions. Phase P3 (Pin plan): per-table pin routes, unpinnable list, late-arrival bands; called only by the query-trail run orchestrator."
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # pin (P3)
