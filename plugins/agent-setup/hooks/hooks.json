@@ -9,13 +9,13 @@
             "type": "command",
             "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/scrub_launch.py\"",
             "timeout": 5,
-            "commandWindows": "python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/scrub_launch.py\""
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run_windows.cmd\" scrub_launch.py; exit $LASTEXITCODE"
           },
           {
             "type": "command",
             "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/codex_sandbox.py\"",
             "timeout": 5,
-            "commandWindows": "python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/codex_sandbox.py\""
+            "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run_windows.cmd\" codex_sandbox.py; exit $LASTEXITCODE"
           }
         ]
       }

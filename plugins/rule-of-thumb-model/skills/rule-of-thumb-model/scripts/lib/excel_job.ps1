@@ -416,34 +416,73 @@ function Set-QueryTableKeep($qt) {
     try { $qt.AdjustColumnWidth = $false } catch { }
 }
 
-function Apply-RawFormats($lo, $fmt, $item) {
+function Set-LoadedRangeLook($lo, [int]$column, $spec) {
+    # Excel can briefly reject COM calls after a synchronous Power Query refresh.
+    # Reacquire just this range and repeat the same format assignments. Never
+    # refresh, save, or modify a cell value here. Surface the final error.
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        try {
+            if ($column -eq 0) {
+                $range = $lo.HeaderRowRange
+                if ($null -eq $range -and $lo.ShowHeaders -eq $false) { return $false }
+            } else {
+                $range = $lo.ListColumns.Item($column).DataBodyRange
+                if ($null -eq $range -and $lo.ListRows.Count -eq 0) { return $false }
+            }
+            if ($null -eq $range) { throw 'Excel did not return the requested table range' }
+            Apply-Look $range $spec
+            return $true
+        } catch {
+            if ($attempt -eq 5) { throw }
+            Start-Sleep -Milliseconds (200 * $attempt)
+        }
+    }
+}
+
+function Get-LoadedTableInfo($ws, $lo) {
+    # Excel can also reject the first Range.Address() call after Refresh.
+    # Retry only reads. Never issue a second query or repeat a workbook edit.
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        try {
+            $sheet = $ws.Name
+            $table = $lo.Name
+            $address = $lo.Range.Address()
+            $rows = $lo.ListRows.Count
+            $columns = $lo.ListColumns.Count
+            if (-not $sheet -or -not $table -or -not $address -or $null -eq $rows -or -not $columns) {
+                throw 'Excel did not return the loaded table details'
+            }
+            return @{ sheet = $sheet; table_name = $table; range = (Clean-Address $address)
+                      rows = [int]$rows; columns = [int]$columns }
+        } catch {
+            if ($attempt -eq 5) { throw }
+            Start-Sleep -Milliseconds (200 * $attempt)
+        }
+    }
+}
+
+function Apply-RawFormats($lo, $fmt, $item, $loaded) {
     # v2 (A-aera-8): the raw table's look after a load or a refresh. $fmt = @{ columns = [look per column, in
     # table order]; header = look }. Each column's look goes onto its whole loaded data range (DataBodyRange),
     # the header look onto the header row.
     $cols = List-Of $fmt 'columns'
-    $n = [int]$lo.ListColumns.Count
+    $n = $loaded.columns
     $done = 0
     $limit = [Math]::Min($n, $cols.Count)
     for ($i = 1; $i -le $limit; $i++) {
         $spec = $cols[$i - 1]
         if ($null -eq $spec) { continue }
-        $body = $null
-        try { $body = $lo.ListColumns.Item($i).DataBodyRange } catch { $body = $null }
-        if ($null -eq $body) { continue }
-        try { Apply-Look $body $spec } catch { throw ("the formats of column " + $i + " of " + $lo.Name + " could not be applied: " + (Short-Message $_)) }
-        $done++
+        try {
+            if (Set-LoadedRangeLook $lo $i $spec) { $done++ }
+        } catch { throw ("the formats of column " + $i + " of " + $lo.Name + " could not be applied: " + (Short-Message $_)) }
     }
     $hdr = Get-Opt $fmt 'header' $null
     if ($null -ne $hdr) {
-        $h = $null
-        try { $h = $lo.HeaderRowRange } catch { $h = $null }
-        if ($null -ne $h) {
-            try { Apply-Look $h $hdr } catch { throw ("the header look of " + $lo.Name + " could not be applied: " + (Short-Message $_)) }
-        }
+        try { [void](Set-LoadedRangeLook $lo 0 $hdr) }
+        catch { throw ("the header look of " + $lo.Name + " could not be applied: " + (Short-Message $_)) }
     }
     $item.formatted_columns = $done
-    $item.formatted_rows = 0
-    try { $item.formatted_rows = [int]$lo.ListRows.Count } catch { }
+    $item.formatted_rows = $loaded.rows
 }
 
 function Get-RawFormat($op, [string]$sheetName) {
@@ -668,12 +707,13 @@ function Do-PqAttach($op, $step) {
     Set-QueryTableKeep $qt
     try { [void]$qt.Refresh($false) } catch { throw ("the query " + $queryName + " did not refresh: " + (Short-Message $_)) }
     try { $script:app.CalculateUntilAsyncQueriesDone() } catch { }
-    $fmt = Get-RawFormat $op $ws.Name
-    if ($null -ne $fmt) { Apply-RawFormats $lo $fmt $step }
-    $step.sheet = $ws.Name
-    $step.table_name = $lo.Name
-    $step.range = Clean-Address $lo.Range.Address()
-    $step.rows = [int]$lo.ListRows.Count
+    $loaded = Get-LoadedTableInfo $ws $lo
+    $fmt = Get-RawFormat $op $loaded.sheet
+    if ($null -ne $fmt) { Apply-RawFormats $lo $fmt $step $loaded }
+    $step.sheet = $loaded.sheet
+    $step.table_name = $loaded.table_name
+    $step.range = $loaded.range
+    $step.rows = $loaded.rows
 }
 
 function Do-PqAddQuery($op, $step) {
@@ -708,8 +748,9 @@ function Do-PqRefresh($op, $step) {
                 $item.problem = (Short-Message $_)
                 $failed++
             }
-            $item.rows = [int]$lo.ListRows.Count
-            $item.range = Clean-Address $lo.Range.Address()
+            $loaded = Get-LoadedTableInfo $ws $lo
+            $item.rows = $loaded.rows
+            $item.range = $loaded.range
             [void]$tables.Add($item)
         }
         foreach ($qt in $ws.QueryTables) {
@@ -744,8 +785,14 @@ function Do-PqRefresh($op, $step) {
         $fmt = Get-RawFormat $op ([string]$item.sheet)
         if ($null -eq $fmt) { continue }
         $lo = $null
-        try { $lo = (Get-Sheet ([string]$item.sheet)).ListObjects.Item([string]$item.table) } catch { $lo = $null }
-        if ($null -ne $lo) { Apply-RawFormats $lo $fmt $item }
+        try {
+            $ws = Get-Sheet ([string]$item.sheet)
+            $lo = $ws.ListObjects.Item([string]$item.table)
+        } catch { $lo = $null }
+        if ($null -ne $lo) {
+            $loaded = Get-LoadedTableInfo $ws $lo
+            Apply-RawFormats $lo $fmt $item $loaded
+        }
     }
     $step.tables = $tables
     $step.connections = $others

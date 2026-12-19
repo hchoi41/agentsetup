@@ -73,3 +73,64 @@ def test_powershell_preserves_refusals_and_allows_a_read(tmp_path, shell, tool, 
         assert reason.encode() in run.stderr if want else not (run.stderr or run.stdout)
     assert not (model / "queries" / "orders.sql").exists()
     assert not (model / "raw" / "sales.csv").exists()
+
+
+def test_batch_file_has_only_crlf_ends():
+    raw = (HOOKS / "run_windows.cmd").read_bytes()
+    assert raw.endswith(b"\r\n") and b"\n" not in raw.replace(b"\r\n", b"")
+    assert b"\r" not in raw.replace(b"\r\n", b"")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows shell")
+@pytest.mark.parametrize("failure", ["no_runtime", "missing_handler", "missing_import"])
+def test_startup_errors_only_warn_in_models(tmp_path, failure):
+    # Use the real batch file in a private copy. The bare handler cannot import
+    # _hooklib, which exits 3 before consuming the event on stdin.
+    hooks = tmp_path / "plugin with spaces" / "hooks"
+    hooks.mkdir(parents=True)
+    shutil.copyfile(HOOKS / "run_windows.cmd", hooks / "run_windows.cmd")
+    if failure != "missing_handler":
+        shutil.copyfile(HOOKS / "contract_gate.py", hooks / "contract_gate.py")
+    env = os.environ.copy()
+    if failure == "no_runtime":
+        env["PATH"] = str(tmp_path / "empty")
+    model = tmp_path / "테스트 model"
+    nested = model / "nested"
+    nested.mkdir(parents=True)
+    (model / "rotm_model.json").write_text("{}", encoding="utf-8")
+    cases = [
+        (tmp_path, {"cwd": str(tmp_path)}, 0),
+        (nested, {}, 1),
+        (tmp_path, {"cwd": str(nested)}, 1),
+        (tmp_path, {"cwd": str(tmp_path), "tool_input": {"file_path": str(nested.relative_to(tmp_path) / "input.csv")}}, 1),
+        (tmp_path, {"cwd": "/" + nested.drive[:1].lower() + nested.as_posix()[2:]}, 1),
+        (tmp_path, {"tool_input": {"file_path": str(nested / "uncreated.csv")}}, 1),
+        (tmp_path, {"tool_input": {"notebook_path": str(nested / "analysis.ipynb")}}, 1),
+    ]
+    shell = str(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe")
+    for cwd, event, expected in cases:
+        run = subprocess.run([shell, "/d", "/c", str(hooks / "run_windows.cmd"), "contract_gate.py"],
+                             cwd=cwd, env=env, input=json.dumps(event, ensure_ascii=False).encode("utf-8"),
+                             capture_output=True, timeout=20)
+        assert run.returncode == expected and not run.stdout, run.stderr
+        if expected:
+            assert len(run.stderr.splitlines()) == 1
+            assert b"could not run" in run.stderr and b"let through" in run.stderr
+            if failure == "missing_import":
+                assert b"Python exit 3" in run.stderr
+        else:
+            assert not run.stderr
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows shell")
+@pytest.mark.parametrize("status", [0, 1, 2])
+def test_started_handler_code_is_preserved(tmp_path, status):
+    cmd = tmp_path / "run_windows.cmd"
+    shutil.copyfile(HOOKS / cmd.name, cmd)
+    (tmp_path / "contract_gate.py").write_text(
+        "import sys\nassert sys.stdin.read() == 'event'\nraise SystemExit(" + str(status) + ")\n",
+        encoding="ascii")
+    shell = str(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe")
+    run = subprocess.run([shell, "/d", "/c", str(cmd), "contract_gate.py"], cwd=tmp_path,
+                         input=b"event", capture_output=True, timeout=20)
+    assert run.returncode == status and not (run.stdout or run.stderr)
