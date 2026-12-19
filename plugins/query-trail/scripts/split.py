@@ -999,7 +999,7 @@ def main(argv: Sequence[str] | None = None, engine: Any = None) -> int:
 
     def body() -> int:
         run_dir = a.run_dir
-        runctx.enter(run_dir, ("P5",))
+        runctx.enter(run_dir, ("P5",), warehouse=True)
         cfg = runctx.load_run_config(run_dir)
         runctx.require_g0a(cfg)
         sql_path = run_dir / a.sql

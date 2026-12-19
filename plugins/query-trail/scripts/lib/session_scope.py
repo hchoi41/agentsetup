@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sys
 import uuid
@@ -201,20 +202,53 @@ def _activate(session_id: str, run_dir: Path) -> None:
         tmp.unlink(missing_ok=True)
     if previous:
         receipt(previous).unlink(missing_ok=True)
+        receipt(previous).with_suffix(".checked").unlink(missing_ok=True)
 
 
 def mark_seen(session_id: str, record: dict, *, expected: bytes) -> None:
     with _change_lock():
-        if binding_bytes(session_id) == expected:
-            receipt(record).touch(exist_ok=True)
+        if binding_bytes(session_id) == expected and not receipt(record).exists():
+            _create(receipt(record), "")
 
 
 def check(session_id: str, run_dir: Path) -> None:
-    record = lookup(session_id)
-    if not record or Path(record["run_dir"]) != run_dir.resolve():
-        raise ScopeError("No matching run in this session. Invoke Query Trail explicitly.")
-    if not receipt(record).is_file():
-        raise ScopeError("No PreToolUse dispatch observed since activation. Stop before using the warehouse.")
+    """Confirm the pre-tool receipt only after the actual CLI checks this session and run."""
+    with _change_lock():
+        record = lookup(session_id)
+        if not record or Path(record["run_dir"]) != run_dir.resolve():
+            raise ScopeError("No matching run in this session. Invoke Query Trail explicitly.")
+        proof = receipt(record)
+        if proof.is_symlink() or not proof.is_file():
+            raise ScopeError("No PreToolUse dispatch observed since activation. Stop before using the warehouse.")
+        checked = proof.with_suffix(".checked")
+        if not checked.exists():
+            _create(checked, record["nonce"])
+
+
+def require_checked(session_id: str, record: dict, *, expected: bytes) -> None:
+    """A cancelled or failed check can leave a dispatch receipt, but no confirmation."""
+    with _change_lock():
+        proof = receipt(record)
+        checked = proof.with_suffix(".checked")
+        if (binding_bytes(session_id) != expected or proof.is_symlink() or not proof.is_file()
+                or checked.is_symlink() or not checked.is_file()
+                or checked.read_bytes() != record["nonce"].encode("ascii")):
+            raise ScopeError("Run session.py check for this activation in a separate tool call first.")
+
+
+def check_warehouse_run(run_dir: Path) -> None:
+    """Recheck the actual CLI argument after shell expansion for an explicitly bound host."""
+    for key in ("CODEX_THREAD_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
+        sid = os.environ.get(key)
+        if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{1,180}", sid):
+            continue
+        snapshot = binding_bytes(sid)
+        if snapshot is None:
+            continue
+        record = lookup(sid, snapshot=snapshot)
+        if not record or Path(record["run_dir"]) != run_dir.resolve():
+            raise ScopeError("This is not the active run for the host session.")
+        require_checked(sid, record, expected=snapshot)
 
 
 def deactivate(session_id: str, *, expected: bytes | None = None) -> None:
@@ -227,6 +261,6 @@ def deactivate(session_id: str, *, expected: bytes | None = None) -> None:
         if expected is not None and binding_bytes(session_id) != expected:
             return
         _release(path)
-        for marker in path.parent.glob(path.stem + ".*.seen"):
-            if re.fullmatch(r"[a-f0-9]{64}\.[a-f0-9]{32}\.seen", marker.name):
+        for marker in path.parent.glob(path.stem + ".*"):
+            if re.fullmatch(r"[a-f0-9]{64}\.[a-f0-9]{32}\.(?:seen|checked)", marker.name):
                 marker.unlink(missing_ok=True)

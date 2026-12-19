@@ -38,6 +38,13 @@ Scripts decide; Max decides at gates. Never run SQL, edit an artifact, skip a ga
 
 **Names.** `PLUGIN`: two folders above this skill's base directory. `QT_PY`: the pinned interpreter (the environment variable `QT_PY`; `QC_PY`, the name in the research `bq_env.sh`, is accepted as an alias). `QT_HOME`: the environment variable, else `%USERPROFILE%\.query-trail` (holds `env/`, `runs/`, `sessions/`). Use QT_HOME with forward slashes under Git Bash (`C:/Users/<you>/.query-trail`, never a mix of `\` and `/`): `ls` and `cat` on a mixed path fail there, while the Python scripts read either form. `run_init.py` prints `RUN=` and `QT_HOME=` in that form; reuse those lines. `RUN`: from `run=`: a value that names an existing folder, or contains `/`, `\` or a drive letter, is that folder; any other value is a run id and `RUN` is `<QT_HOME>/runs/<id>/` (whether or not it exists yet). Without `run=`, ask Max for a run id (letters, digits, `_`, `-`). `ENV_FILE`: the env file Max names, else `<QT_HOME>/env/<env>.json`. A script call is `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/<script>.py" --run-dir "$RUN" ...`, with `--env-file "$ENV_FILE"` when it touches BigQuery. `state.py` means `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/lib/state.py"`.
 
+For warehouse commands, replace the placeholder `"$RUN"` in every phase example
+with the quoted, literal absolute path printed by `run_init.py`. On resume, use
+the absolute directory you activated. Run one warehouse script per tool call.
+The host checks the visible path before shell expansion and the script checks
+the resolved path in a bound host session. This also covers calls via
+`python -m` or a variable pointing at the plugin.
+
 ## Activation and exit
 
 Use this skill only for a direct request to start or resume Query Trail. Never activate

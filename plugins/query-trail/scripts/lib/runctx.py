@@ -108,9 +108,15 @@ def check_plugin_version(run_dir: Path) -> None:
 
 
 # ---------------------------------------------------------------- phase gate
-def enter(run_dir: Path, phases: Sequence[str]) -> state.RunState:
+def enter(run_dir: Path, phases: Sequence[str], *, warehouse: bool = False) -> state.RunState:
     """Phase check (spec 1.3): raise StateError (exit 2) unless the state is at one of `phases`; fix r4: and refuse
     a run started under another plugin version (check_plugin_version)."""
+    if warehouse:
+        from lib import session_scope
+        try:
+            session_scope.check_warehouse_run(run_dir)
+        except (OSError, session_scope.ScopeError) as exc:
+            raise state.StateError(f"Query Trail session check failed ({exc}).") from exc
     check_plugin_version(run_dir)
     reasons = []
     for ph in phases:

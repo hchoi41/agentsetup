@@ -737,7 +737,7 @@ def main(argv: Sequence[str] | None = None, engine: Any = None, env: Mapping[str
     a = ap.parse_args(argv)
 
     def body() -> int:
-        st = runctx.enter(a.run_dir, ("P6",))
+        st = runctx.enter(a.run_dir, ("P6",), warehouse=True)
         cfg = runctx.load_run_config(a.run_dir)
         runctx.require_g0a(cfg)
         e = dict(env) if env is not None else runctx.load_env(cfg, a.env_file)

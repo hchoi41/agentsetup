@@ -428,13 +428,13 @@ def main(argv: Sequence[str] | None = None, engine: Any = None, env: Mapping[str
     a = ap.parse_args(argv)
 
     def body() -> int:
-        runctx.enter(a.run_dir, (PHASE[a.kind],))
+        runctx.enter(a.run_dir, (PHASE[a.kind],), warehouse=True)
         cfg = runctx.load_run_config(a.run_dir)
         runctx.require_g0a(cfg)
         e = dict(env) if env is not None else runctx.load_env(cfg, a.env_file)
         eng = engine or bq.BigQueryEngine(bq.Identity(e["project"], e["location"], e.get("service_account"),
                                                       cfg.get("owner_mode") == "research"))
-        st_now = runctx.enter(a.run_dir, (PHASE[a.kind],))
+        st_now = runctx.enter(a.run_dir, (PHASE[a.kind],), warehouse=True)
         sec = run(a.run_dir, a.kind, cfg, e, eng, a.only, attempt=st_now.attempt, inputs=a.inputs)
         st = {}
         for x in sec["jobs"]:

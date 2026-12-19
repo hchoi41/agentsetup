@@ -470,7 +470,7 @@ def main(argv: Sequence[str] | None = None, engine: Any = None, skip_adc: bool =
     a = ap.parse_args(argv)
 
     def body() -> int:
-        st = runctx.enter(a.run_dir, ("P0",))
+        st = runctx.enter(a.run_dir, ("P0",), warehouse=True)
         cfg = runctx.load_run_config(a.run_dir)
         if not runctx.has_g0a(cfg):
             caps = g0a_caps(cfg)  # fix r11 L9: the caps Max approves at G0a, in human units

@@ -257,7 +257,7 @@ def main(argv: Sequence[str] | None = None, engine: Any = None) -> int:
     a = ap.parse_args(argv)
 
     def body() -> int:
-        runctx.enter(a.run_dir, ("P3",))
+        runctx.enter(a.run_dir, ("P3",), warehouse=True)
         cfg = runctx.load_run_config(a.run_dir)
         runctx.require_g0a(cfg)
         from lib import g2lock

@@ -97,7 +97,11 @@ Do not delete a live owner's marker. At P10 the run asks Max about renaming and
 uses the rename procedure in place. A new skill invocation is unnecessary.
 
 The run skill binds one run to the visible host session and checks a fresh shell dispatch
-before preflight. Missing proof stops the run. That receipt verifies the shell guard only.
+before preflight. A pre-tool receipt alone cannot authorize a warehouse script.
+The separate session check must succeed for this activation. In phase examples
+replace the RUN placeholder with the quoted absolute directory of that run.
+The hook checks the visible path and each warehouse CLI verifies the resolved
+path again when it can identify the bound session. Run one warehouse script per tool call. The receipt verifies the shell guard only.
 It cannot verify separate hook approvals, warehouse permissions or the accuracy of a query.
 
 **Upgrading from 0.1.x.** Keep the old run folders. Finish a stamped run with its original

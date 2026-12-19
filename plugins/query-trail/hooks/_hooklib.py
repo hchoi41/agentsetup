@@ -90,6 +90,13 @@ def load_allowlist() -> dict[str, Any]:
     return json.loads((PLUGIN_ROOT / "config" / "allowlist.json").read_text(encoding="utf-8"))
 
 
+def run_argument(value: str) -> str:
+    """Resolve the documented RUN placeholder from the bound host, never a shell expression."""
+    if _bound is not None and value in ("$RUN", "${RUN}", "$env:RUN"):
+        return os.environ.get("RUN", "")
+    return value
+
+
 def resolve(path: str, cwd: str | None) -> Path:
     """Absolute, normalised path of a tool path argument (relative paths against the payload cwd)."""
     p = Path(path)

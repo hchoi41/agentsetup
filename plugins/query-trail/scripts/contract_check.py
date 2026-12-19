@@ -124,7 +124,7 @@ def main(argv: Sequence[str] | None = None, engine: Any = None) -> int:
     a = ap.parse_args(argv)
 
     def body() -> int:
-        st = runctx.enter(a.run_dir, ("P4", "P6"))
+        st = runctx.enter(a.run_dir, ("P4", "P6"), warehouse=True)
         cfg = runctx.load_run_config(a.run_dir)
         runctx.require_g0a(cfg)
         contract = load_contract(a.run_dir)

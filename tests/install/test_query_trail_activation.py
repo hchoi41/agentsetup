@@ -418,6 +418,133 @@ dispatch.main("gate.py")
         self.hook("gate", "Bash", command=command)
         self.session("check", self.a)
 
+    def test_launch_from_an_agent_never_starts_a_child(self):
+        # Replace the launcher with a harmless stand-in. No CLI or credentials needed.
+        driver = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import session
+session.codex_cli = lambda: ["test-only"]
+session.subprocess.call = lambda args: 99
+sys.argv = ["session.py", "codex"]
+raise SystemExit(session.main())
+"""
+        markers = ("CLAUDECODE", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
+        clean = {k: v for k, v in self.env.items() if k not in markers}
+        for marker in (*markers, None):
+            with self.subTest(marker=marker):
+                env = {**clean, marker: "test-host"} if marker else clean
+                child = subprocess.run([*PY, "-c", driver, SESSION.parent], cwd=self.home,
+                                       env=env, capture_output=True, timeout=20)
+                self.assertEqual(child.returncode, 2 if marker else 99, child.stderr)
+                if marker:
+                    self.assertIn(b"outside", child.stderr)
+
+    def test_warehouse_entry_points_require_a_completed_check(self):
+        import ast
+
+        # Keep this list in sync with every CLI that imports the warehouse client.
+        scripts = set()
+        for path in SESSION.parent.glob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
+                if isinstance(node, ast.ImportFrom) and (node.module == "lib.bq" or
+                        (node.module == "lib" and any(alias.name == "bq" for alias in node.names))):
+                    scripts.add(path.name)
+        self.assertIn("preflight.py", scripts)
+        for name in scripts:
+            tree = ast.parse((SESSION.parent / name).read_text(encoding="utf-8-sig"))
+            entries = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                       and isinstance(n.func, ast.Attribute) and n.func.attr == "enter"]
+            self.assertTrue(entries, name)
+            for call in entries:
+                self.assertTrue(any(arg.arg == "warehouse" and isinstance(arg.value, ast.Constant)
+                                    and arg.value.value is True for arg in call.keywords), name)
+        def command(name):
+            return f'python "{SESSION.parent / name}" --run-dir "{self.a}"'
+        check = f'python "{SESSION}" check --run-dir "{self.a}"'
+        probe = command("preflight.py")
+        self.hook("gate", "Bash", command=probe)
+        self.session("activate", self.a)
+        self.hook("gate", "Bash", sid="host-B", command=probe)
+        self.hook("gate", "Bash", command="git status")
+        for script in sorted(scripts):
+            with self.subTest(script=script):
+                self.hook("gate", "Bash", expected=2, command=command(script))
+        self.hook("gate", "PowerShell", expected=2, command=check + "; " + probe)
+        self.hook("gate", "Bash", expected=2, command=f'python -m scripts.preflight --run-dir "{self.a}"')
+        self.hook("gate", "PowerShell", command=check)
+        # A pre-tool event can be followed by cancellation or a failed check.
+        self.session("check", self.b, expected=2)
+        self.hook("gate", "Bash", expected=2, command=probe)
+        self.session("check", self.a)
+        for script in sorted(scripts):
+            with self.subTest(confirmed=script):
+                self.hook("gate", "Bash", command=command(script))
+        self.session("activate", self.a)
+        self.hook("gate", "PowerShell", expected=2, command=probe)
+        self.hook("gate", "Bash", command=f'python "{SESSION}" deactivate')
+        self.session("deactivate")
+        self.hook("gate", "Bash", command=probe)
+
+    def test_checked_warehouse_command_must_target_its_own_run(self):
+        self.session("activate", self.a)
+        self.session("activate", self.b, sid="host-B")
+        self.hook("gate", "Bash", command=f'python "{SESSION}" check --run-dir "{self.a}"')
+        self.session("check", self.a)
+        self.env.pop("RUN", None)
+        for tool, launcher in [
+            ("Bash", 'python "$PLUGIN/scripts/preflight.py"'),
+            ("PowerShell", r'& $env:QT_PY "$env:PLUGIN\scripts\preflight.py"'),
+            ("Bash", 'python -m scripts.preflight'),
+            ("PowerShell", 'python -m scripts.preflight'),
+            ("Bash", f'python "{SESSION.parent / "preflight.py"}"'),
+            ("PowerShell", f'python "{SESSION.parent / "preflight.py"}"'),
+        ]:
+            with self.subTest(tool=tool, launcher=launcher):
+                self.hook("gate", tool, command=f'{launcher} --run-dir "{self.a}"')
+                self.hook("gate", tool, command=f"{launcher} --run-dir='{self.a.as_posix()}'")
+                for args in ("", f'--run-dir "{self.b}"', f'--run-dir="{self.b}"',
+                             f'--run-dir "{self.b}" --run-dir "{self.a}"', '--run-dir "$RUN"'):
+                    self.hook("gate", tool, expected=2, command=launcher + " " + args)
+                variable = "$env:RUN" if tool == "PowerShell" else "$RUN"
+                for path, code in ((self.a, 0), (self.b, 2)):
+                    self.env["RUN"] = str(path)
+                    self.hook("gate", tool, expected=code, command=f'{launcher} --run-dir "{variable}"')
+                del self.env["RUN"]
+
+    def test_checked_cli_rechecks_expanded_path_and_leaves_unbound_hosts_alone(self):
+        # Each warehouse CLI invokes this shared check before reading configuration.
+        # Test it with literal expanded arguments. No client is constructed.
+        driver = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from lib import session_scope as scope
+try:
+    scope.check_warehouse_run(Path(sys.argv[2]))
+except scope.ScopeError as exc:
+    print(str(exc))
+    raise SystemExit(2)
+"""
+        def guard(run, expected=0):
+            return self.execute(["-c", driver, SESSION.parent, run], expected=expected)
+
+        guard(self.b)
+        self.assertFalse((self.home / "sessions").exists())
+        self.session("activate", self.a)
+        self.session("activate", self.b, sid="host-B")
+        self.assertIn("session.py check", guard(self.a, 2))
+        self.hook("gate", "Bash", command=f'python "{SESSION}" check --run-dir "{self.a}"')
+        self.session("check", self.a)
+        for marker in ("CODEX_THREAD_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
+            with self.subTest(marker=marker):
+                self.env[marker] = "host-A"
+                guard(self.a)
+                self.assertIn("not the active run", guard(self.b, 2))
+                del self.env[marker]
+        self.env["CODEX_THREAD_ID"] = "host-C"
+        guard(self.b)
+
     def test_damaged_state_detaches_on_stop(self):
         self.session("activate", self.a)
         (self.a / "run_state.json").write_text("{", encoding="utf-8")

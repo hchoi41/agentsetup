@@ -16,6 +16,31 @@ EVENTS = {"gate.py": "PreToolUse", "edit_guard.py": "PreToolUse",
           "csv_check.py": "PostToolUse", "stop_check.py": "Stop"}
 
 
+# CLI entry points that import lib.bq. The activation test discovers the imports
+# independently and submits each script to this dispatcher, without executing SQL.
+CLIENT_SCRIPTS = r"(?:contract_check|pin_plan|preflight|run_steps|split|warehouse_jobs)"
+WAREHOUSE_CLI = re.compile(
+    rf"(?i)(?<![\w-]){CLIENT_SCRIPTS}\.py\b"
+    rf"|(?:^|\s)-m\s+[\x22']?(?:scripts\.)?{CLIENT_SCRIPTS}\b"
+)
+
+
+RUN_ARGUMENT = re.compile(
+    r"""(?:^|\s)--run-dir(?:=|\s+)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"';&|<>]+))(?=$|[\s;&|<>])"""
+)
+
+
+def check_run_argument(command: str, run: Path) -> None:
+    """Check the destination even if the CLI was named via a variable or -m."""
+    matches = RUN_ARGUMENT.findall(command)
+    if (len(matches) != 1 or command.count("--run-dir") != 1
+            or len(WAREHOUSE_CLI.findall(command)) != 1):
+        hl.deny("Use one warehouse script per tool call with one explicit --run-dir path.")
+    value = hl.run_argument(next(part for part in matches[0] if part))
+    if not Path(value).is_absolute() or hl.norm(Path(value)) != hl.norm(run):
+        hl.deny("This is not the active run. Use the full path printed by run_init.py for --run-dir.")
+
+
 def is_check(payload: dict) -> bool:
     """A successful, separate shell call to session.py check proves the gate ran."""
     if payload.get("tool_name") not in ("Bash", "PowerShell"):
@@ -47,6 +72,14 @@ def main(handler: str) -> None:
             return
         run = Path(record["run_dir"])
         hl.bind_session(payload, run)
+        if handler == "gate.py" and payload.get("tool_name") in ("Bash", "PowerShell"):
+            command = (payload.get("tool_input") or {}).get("command")
+            if isinstance(command, str) and WAREHOUSE_CLI.search(command):
+                try:
+                    scope.require_checked(sid, record, expected=snapshot)
+                except scope.ScopeError as exc:
+                    hl.deny(str(exc))
+                check_run_argument(command, run)
         policy = importlib.import_module(handler[:-3])
         if handler == "stop_check.py":
             # A permitted Stop also ends the binding. A blocked Stop keeps the gate intact.

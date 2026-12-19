@@ -76,8 +76,9 @@ def main() -> int:
     try:
         scope.require_absolute_home()
         if args.action == "codex":
-            if os.environ.get("CODEX_THREAD_ID"):
-                raise scope.ScopeError("Start this launcher from your own terminal, outside a Codex thread.")
+            if any(os.environ.get(name) for name in
+                   ("CODEX_THREAD_ID", "CLAUDECODE", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID")):
+                raise scope.ScopeError("Start this launcher from your own terminal, outside Codex and Claude Code.")
             print("In the new session review the Query Trail hooks and explicitly select the run skill.", flush=True)
             return subprocess.call([*codex_cli(), *codex_flags()])
         sid = args.session_id if args.session_id is not None else os.environ.get("CODEX_THREAD_ID", "")
