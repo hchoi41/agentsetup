@@ -5,13 +5,13 @@
       {
         "matcher": "Write|Edit|MultiEdit|Bash|PowerShell",
         "hooks": [
-          {"type": "command", "timeout": 20, "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/contract_gate.py\" || \"${BASH:-bash}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\" $? contract_gate.py"}
+          {"type": "command", "timeout": 20, "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/contract_gate.py\" || \"${BASH:-bash}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\" $? contract_gate.py", "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run_windows.cmd\" contract_gate.py; exit $LASTEXITCODE"}
         ]
       },
       {
         "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell",
         "hooks": [
-          {"type": "command", "timeout": 20, "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/raw_guard.py\" || \"${BASH:-bash}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\" $? raw_guard.py"}
+          {"type": "command", "timeout": 20, "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/raw_guard.py\" || \"${BASH:-bash}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\" $? raw_guard.py", "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run_windows.cmd\" raw_guard.py; exit $LASTEXITCODE"}
         ]
       }
     ],
@@ -19,7 +19,7 @@
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
-          {"type": "command", "timeout": 120, "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/audit_on_write.py\" || \"${BASH:-bash}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\" $? audit_on_write.py"}
+          {"type": "command", "timeout": 120, "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/audit_on_write.py\" || \"${BASH:-bash}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\" $? audit_on_write.py", "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run_windows.cmd\" audit_on_write.py; exit $LASTEXITCODE"}
         ]
       }
     ],
@@ -27,14 +27,14 @@
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
-          {"type": "command", "timeout": 120, "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/audit_on_write.py\" || \"${BASH:-bash}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\" $? audit_on_write.py"}
+          {"type": "command", "timeout": 120, "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/audit_on_write.py\" || \"${BASH:-bash}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\" $? audit_on_write.py", "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run_windows.cmd\" audit_on_write.py; exit $LASTEXITCODE"}
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          {"type": "command", "timeout": 30, "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/finish_check.py\" || \"${BASH:-bash}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\" $? finish_check.py"}
+          {"type": "command", "timeout": 30, "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/finish_check.py\" || \"${BASH:-bash}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\" $? finish_check.py", "commandWindows": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run_windows.cmd\" finish_check.py; exit $LASTEXITCODE"}
         ]
       }
     ]
