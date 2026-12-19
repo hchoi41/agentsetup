@@ -250,7 +250,7 @@ def refresh_table_decision(run_dir: Path) -> bool:
 
 def main(argv: Sequence[str] | None = None, engine: Any = None) -> int:
     ap = argparse.ArgumentParser(prog="pin_plan.py", description="query-trail pin plan (spec 2.2 P3, 5)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("--tables", default=None)
     ap.add_argument("--batch-marker", default=None)
     ap.add_argument("--env-file", default=None)

@@ -732,7 +732,7 @@ def _materialise(engine: Any, res: bq.JobResult, j: Job, sp: levels.StepPlan, st
 def main(argv: Sequence[str] | None = None, engine: Any = None, env: Mapping[str, Any] | None = None,
          now_fn: Any = None) -> int:
     ap = argparse.ArgumentParser(prog="run_steps.py", description="query-trail step runner (spec 2.2 P6)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("--env-file", default=None)
     a = ap.parse_args(argv)
 

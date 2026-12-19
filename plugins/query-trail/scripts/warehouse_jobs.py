@@ -420,7 +420,7 @@ def _save(run_dir: Path, kind: str, log: list[dict[str, Any]]) -> dict[str, Any]
 
 def main(argv: Sequence[str] | None = None, engine: Any = None, env: Mapping[str, Any] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="warehouse_jobs.py", description="side-query runner (spec 2.2 P2, P8, P9)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("kind", choices=sorted(PHASE))
     ap.add_argument("--env-file", default=None)
     ap.add_argument("--only", nargs="*", default=[])

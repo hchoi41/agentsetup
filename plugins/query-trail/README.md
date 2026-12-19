@@ -102,8 +102,23 @@ The separate session check must succeed for this activation. In phase examples
 replace the RUN placeholder with the quoted absolute directory of that run.
 The hook resolves the supplied directory and compares it with the folder recorded
 at activation. A local symlink or Windows junction to that same run is accepted.
-Missing directories and aliases of another run are refused. Each warehouse CLI
-checks the resolved path again when it can identify the bound session. Run one warehouse script per tool call. The receipt verifies the shell guard only.
+Missing directories and aliases of another run are refused. Commands that change a run
+check the directory again after the shell expands variables. The CLI uses the
+canonical folder recorded for the current session. Keep the host's session ID
+and QT_HOME in the command environment. Without the owning session, a claimed
+folder is unavailable for changes. Standalone commands still work on unclaimed
+runs. The viewer and secret scanner can generate their derived reports for other runs.
+
+For the separate check, run the installed session.py directly with its quoted absolute path.
+Give the quoted absolute run folder and the actual host ID if an ID is required. Piping,
+printing or chaining commands is insufficient. Only a successful check in this activation
+can complete the receipt. Keep a single warehouse script in each tool call.
+
+While a session is active or reserved in QT_HOME, warehouse commands must identify
+their own checked session. Missing or unrelated identifiers cannot fall back to manual
+warehouse access. Standalone warehouse use needs an idle home and an unclaimed run.
+These checks prevent accidental cross-run operations. They do not isolate arbitrary shell
+code or verify a user's database permissions. The receipt verifies the shell guard only.
 It cannot verify separate hook approvals, warehouse permissions or the accuracy of a query.
 
 **Upgrading from 0.1.x.** Keep the old run folders. Finish a stamped run with its original

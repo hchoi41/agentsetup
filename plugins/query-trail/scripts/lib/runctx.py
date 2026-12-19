@@ -342,12 +342,25 @@ def phase_check(run_dir: Path, phases: Sequence[str]) -> str:
     raise RefusedError("phase check failed: " + "; ".join(dict.fromkeys(reasons)))
 
 
+def cli_run_dir(value: str) -> Path:
+    """Validate the actual shell argument before passing it to any write operation."""
+    import argparse
+    from lib import session_scope
+
+    try:
+        return session_scope.command_run_path(Path(value))
+    except (OSError, session_scope.ScopeError) as exc:
+        raise argparse.ArgumentTypeError(f"Query Trail session check failed ({exc}).") from exc
+
+
 def base_parser(prog: str, description: str) -> Any:
     """argparse parser with the shared --run-dir option."""
     import argparse
 
     ap = argparse.ArgumentParser(prog=prog, description=description)
-    ap.add_argument("--run-dir", required=True, type=Path, help="runs/<run_id>/ folder (holds run_state.json)")
+    # Match hooks/gate.py ANY_RUN_OK. Both inspectors generate derived reports only.
+    target = Path if prog in ("view.py", "secret_scan.py") else cli_run_dir
+    ap.add_argument("--run-dir", required=True, type=target, help="runs/<run_id>/ folder (holds run_state.json)")
     return ap
 
 

@@ -196,7 +196,7 @@ def update_manifest(run_dir: Path, cfg: dict[str, Any], attempt: int, dependent_
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="packet_freeze.py", description="query-trail packet freeze (spec 2.2 P4)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--freeze", choices=("packet", "A", "B"))
     g.add_argument("--verify", action="store_true")

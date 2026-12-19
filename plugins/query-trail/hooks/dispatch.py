@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -64,14 +65,63 @@ def check_run_argument(command: str, run: Path) -> None:
         hl.deny("This is not the active run. Use the full path printed by run_init.py for --run-dir.")
 
 
-def is_check(payload: dict) -> bool:
-    """A successful, separate shell call to session.py check proves the gate ran."""
-    if payload.get("tool_name") not in ("Bash", "PowerShell"):
+def is_check(payload: dict, run: Path) -> bool:
+    """Recognize one direct Python invocation of this plugin's session check."""
+    tool = payload.get("tool_name")
+    text = (payload.get("tool_input") or {}).get("command")
+    if tool not in ("Bash", "PowerShell") or not isinstance(text, str):
         return False
-    cmd = (payload.get("tool_input") or {}).get("command")
-    return isinstance(cmd, str) and re.search(
-        r"""(?:^|[\\/\s"'])session\.py["']?\s+["']?check["']?(?:\s|$)""", cmd, re.I
-    ) is not None
+    if any(c in text for c in ("\r", "\n", "\x60", "$(")):
+        return False
+    try:
+        words = shlex.split(text)
+    except ValueError:
+        return False
+    if tool == "PowerShell":
+        if words[:1] == ["&"]:
+            words.pop(0)
+        elif text.lstrip().startswith(("'", '"', "$")):
+            return False
+    if not words:
+        return False
+    exe = words.pop(0)
+    # Accept a Python executable or the interpreter variable from setup.
+    name = re.split(r"[\\/]", exe)[-1]
+    if name != exe and not Path(exe).is_absolute():
+        return False
+    if name.lower() in {"py", "py.exe"}:
+        if words and re.fullmatch(r"-3(?:\.\d+)?", words[0]):
+            words.pop(0)
+    elif not re.fullmatch(r"python(?:3(?:\.\d+)?)?(?:\.exe)?", name, re.I):
+        if not re.fullmatch(r"\$(?:Q[TC]_PY|\{Q[TC]_PY\}|env:Q[TC]_PY)", exe):
+            return False
+    while words and words[0].startswith("-"):
+        if words[0] in ("-I", "-B", "-u", "-Xutf8"):
+            words.pop(0)
+        elif words[:2] == ["-X", "utf8"]:
+            del words[:2]
+        else:
+            return False
+    if len(words) < 3 or words[1] != "check":
+        return False
+    script = Path(words[0])
+    if not script.is_absolute() or not hl.same_run(script, hl.PLUGIN_ROOT / "scripts" / "session.py"):
+        return False
+    del words[:2]
+    options = {}
+    while words:
+        flag, equal, value = words.pop(0).partition("=")
+        if flag not in ("--run-dir", "--session-id") or flag in options:
+            return False
+        if not equal:
+            if not words:
+                return False
+            value = words.pop(0)
+        options[flag] = value
+    if options.get("--session-id", payload["session_id"]) != payload["session_id"]:
+        return False
+    target = Path(options.get("--run-dir", ""))
+    return target.is_absolute() and hl.same_run(target, run)
 
 
 def main(handler: str) -> None:
@@ -107,6 +157,9 @@ def main(handler: str) -> None:
                     hl.deny(str(exc))
                 check_run_argument(command, run)
         policy = importlib.import_module(handler[:-3])
+        # Loading a policy can take time. Verify immediately before applying
+        # it and again before allowing a tool. Never hold the lock during I/O.
+        scope.verify_dispatch(sid, expected=snapshot)
         if handler == "stop_check.py":
             # A gate may change while Stop runs. Use the same decision for the
             # host response and this activation's lifetime.
@@ -116,9 +169,12 @@ def main(handler: str) -> None:
         try:
             policy.main()
         except SystemExit as result:
-            if result.code in (None, 0) and handler == "gate.py" and is_check(payload):
-                scope.mark_seen(sid, record, expected=snapshot)
+            if result.code in (None, 0):
+                scope.verify_dispatch(sid, expected=snapshot)
+                if shell and is_check(payload, run):
+                    scope.mark_seen(sid, record, expected=snapshot)
             raise
+        scope.verify_dispatch(sid, expected=snapshot)
     except Exception as exc:
         if handler == "stop_check.py":
             if snapshot is not None:

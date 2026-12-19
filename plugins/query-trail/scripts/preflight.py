@@ -462,7 +462,7 @@ def _ledger_len(run_dir: Path) -> int:
 
 def main(argv: Sequence[str] | None = None, engine: Any = None, skip_adc: bool = False) -> int:
     ap = argparse.ArgumentParser(prog="preflight.py", description="query-trail preflight (spec v3 2.2 P0)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("--env-file", default=None)
     ap.add_argument("--force-smoke", action="store_true",
                     help="run the CREATE TABLE dry run again although an earlier attempt of this run saw it refused for "

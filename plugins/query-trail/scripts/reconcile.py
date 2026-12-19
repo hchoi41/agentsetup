@@ -259,7 +259,7 @@ def _float_match(name: str, lrows: Sequence[tuple[Any, ...]], rrows: Sequence[tu
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="reconcile.py", description="query-trail reconciliation (spec 2.2 P7, 6.1)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     a = ap.parse_args(argv)
 
     def body() -> int:

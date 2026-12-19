@@ -115,7 +115,7 @@ def dry_run_schema(engine: Any, sql: str, cfg: Mapping[str, Any], env: Mapping[s
 
 def main(argv: Sequence[str] | None = None, engine: Any = None) -> int:
     ap = argparse.ArgumentParser(prog="contract_check.py", description="query-trail output contract check (spec 2.2 P4/P6)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("--sql", default="B.sql")
     ap.add_argument("--target", default=None, help="label in the report file name (default: the SQL file stem)")
     ap.add_argument("--schema-json", default=None, help="a saved schema [[name, type], ...] instead of a dry run")

@@ -205,6 +205,13 @@ def _activate(session_id: str, run_dir: Path) -> None:
         receipt(previous).with_suffix(".checked").unlink(missing_ok=True)
 
 
+def verify_dispatch(session_id: str, *, expected: bytes) -> None:
+    """A delayed hook must not use an ownership decision for an old activation."""
+    with _change_lock():
+        if binding_bytes(session_id) != expected or not lookup(session_id, snapshot=expected):
+            raise ScopeError("Session changed during dispatch. Retry in the active session.")
+
+
 def mark_seen(session_id: str, record: dict, *, expected: bytes) -> None:
     with _change_lock():
         if binding_bytes(session_id) == expected and not receipt(record).exists():
@@ -258,21 +265,74 @@ def _bound_hosts():
         yield sid, record, snapshot
 
 
+def _checked_directory(path: Path, record: dict) -> Path:
+    run = Path(record["run_dir"])
+    try:
+        matches = not hl.other_share(path, run) and path.resolve(strict=True) == run
+    except (OSError, ValueError, RuntimeError):
+        matches = False
+    if not matches:
+        raise ScopeError("This is not the active run for the host session.")
+    return run
+
+
+def _expect_unclaimed(path: Path) -> None:
+    """Manual use still works on an unclaimed run without a host identifier."""
+    try:
+        path = path.resolve()
+    except (ValueError, RuntimeError) as exc:
+        raise ScopeError("Cannot verify this run folder.") from exc
+    if not path.name:
+        return
+    try:
+        claim_path(path).lstat()
+    except FileNotFoundError:
+        return
+    raise ScopeError("This run is in use. Use the owning session and its QT_HOME or detach it first.")
+
+
+def command_run_path(path: Path) -> Path:
+    """Bind a parsed --run-dir to the canonical folder before any CLI work."""
+    bound = False
+    for _sid, record, _snapshot in _bound_hosts():
+        path = _checked_directory(path, record)
+        bound = True
+    if not bound:
+        _expect_unclaimed(path)
+    return path
+
+
 def check_warehouse_run(run_dir: Path) -> None:
-    """Recheck the actual CLI argument after shell expansion for an explicitly bound host."""
+    """Warehouse access additionally requires the current dispatch receipt."""
+    bound = False
     for sid, record, snapshot in _bound_hosts():
-        if Path(record["run_dir"]) != run_dir.resolve():
-            raise ScopeError("This is not the active run for the host session.")
+        _checked_directory(run_dir, record)
         require_checked(sid, record, expected=snapshot)
+        bound = True
+    if not bound:
+        # A shell can lose its host identifier while expanding the run argument.
+        # Check the shared home as well as the target, even for an unclaimed target.
+        _expect_unclaimed(run_dir)
+        folder = hl.qt_home() / "sessions"
+        try:
+            active = any(re.fullmatch(r"[a-f0-9]{64}\.(?:json|claim)", f.name) for f in folder.iterdir())
+        except FileNotFoundError:
+            return
+        if active:
+            raise ScopeError("Missing active host identity. Keep the owning session ID and QT_HOME.")
 
 
 def state_update_path(path: Path) -> Path:
     """A failure may need recording before any query. It still belongs to this run."""
+    bound = False
     for _sid, record, _snapshot in _bound_hosts():
         run = Path(record["run_dir"])
         if not hl.same_state_file(path, run):
             raise ScopeError("Use the active run's run_state.json for state.py set.")
         path = run / "run_state.json"
+        bound = True
+    if not bound:
+        _expect_unclaimed(path.parent)
     return path
 
 

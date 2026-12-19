@@ -109,7 +109,7 @@ def check_grain(cols: Sequence[cc.Column], ref: Mapping[str, Any], contract: Map
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="reference_import.py", description="import a reference extract (spec v2 6.3)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("--file", required=True, type=Path)
     ap.add_argument("--source", required=True)
     ap.add_argument("--independence", required=True, help="IND-5 independent; IND-0..IND-4 same-source or synthetic")

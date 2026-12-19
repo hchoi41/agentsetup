@@ -53,9 +53,13 @@ files from `PLUGIN/skills/<name>/SKILL.md` as instructions within this run. They
 procedures, so do not ask the host to discover them automatically.
 
 `session.py` means `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/session.py"`.
-In Claude Code append `--session-id "${CLAUDE_SESSION_ID}"` to each session command.
+In Claude Code, the host supplies `${CLAUDE_SESSION_ID}`. Pass its actual value as the
+quoted literal argument to `--session-id` for each session command. The check must show
+the actual ID before shell expansion. If the identifier is unavailable, stop and explain why.
 Codex CLI supplies `CODEX_THREAD_ID` to the tool shell. Omit the flag there.
-Use the host identifier only. Never invent a value or use a different session's identifier.
+Keep the same QT_HOME and the host's session identifier in the environment for every run command.
+If Claude only provides the substituted identifier, export CLAUDE_SESSION_ID with that
+same value for the command. Never invent an identifier or use another session's identifier.
 
 Claude Code attaches the checks with this invocation. For Codex use a dedicated
 terminal started by `session.py codex`, review its hooks in Codex, then explicitly
@@ -83,7 +87,7 @@ Never treat an unrelated reply as permission to resume.
 ## Start or resume
 
 1. No `RUN/run_state.json`: `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/run_init.py" --no-activate --run-id <id> --level <level> --env-file "$ENV_FILE"` (add `--home "$QT_HOME"` when QT_HOME is set; `<id>` is the run id from `run=`, `<level>` from `level=`, default 60). It writes `run_state.json` (P0, pending) and `run_config.json` from the schema defaults (50 GiB per run, 5 GiB per job) without changing the global pointer. The gate hook lets this command through without `--run-dir`. Exit 2: read the reason (bad id or level, env file missing, run exists), fix it, ask again. Exit 0 prints `RUN=<folder>` and `QT_HOME=<folder>` with forward slashes: use those values for `RUN` and `QT_HOME` from here on.
-2. New or resumed run, use two **separate** tool calls. First run `session.py activate --run-dir "$RUN"`, then `session.py check --run-dir "$RUN"`. The second call must observe a fresh PreToolUse dispatch. If either fails, stop before preflight or any warehouse access. If activation succeeded but the check failed, detach and report the missing check. Never approve hooks on the user's behalf.
+2. New or resumed run, use two **separate** tool calls. First run `session.py activate --run-dir "$RUN"`, then run `session.py check` by itself. Use the quoted absolute paths for both the installed checker and the run folder in `"$QT_PY" -I -X utf8 -B "<plugin>/scripts/session.py" check --run-dir "<run folder>"`. In PowerShell, use `& $env:QT_PY` before the interpreter flags. Substitute any required host ID before the call. The second call must observe a fresh PreToolUse dispatch. If either fails, stop before preflight or any warehouse access. If activation succeeded but the check failed, detach and report the missing check. Never approve hooks on the user's behalf.
 3. Resume at the state's phase; an open `gate_request.json` first. Before leaving P2: `discover.py decide` has written `13_table_decision.md` (the packet's table decision; P4 refuses without it). At P3 `pin_plan.py` refreshes it with the pin route it has just written, so P4 needs no second `decide`. If `run_state.json` carries `blocked_reason`, tell Max that reason first and ask whether the cause is fixed before rerunning.
 
 ## The question (before P1)

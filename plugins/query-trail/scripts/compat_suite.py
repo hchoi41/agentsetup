@@ -240,7 +240,7 @@ def _main(a: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point (--run-dir optional: the suite runs per version set)."""
     ap = argparse.ArgumentParser(prog="compat_suite.py", description="engine-pair fixture suite (spec 5.5)")
-    ap.add_argument("--run-dir", type=Path, help="optional run folder (phase P6 or P11)")
+    ap.add_argument("--run-dir", type=c2.cli_run_dir, help="optional run folder (phase P6 or P11)")
     ap.add_argument("--out-dir", help="output folder (default: <plugin>/compat)")
     ap.add_argument("--binding", help="binding id (default from versions and date)")
     ap.add_argument("--location", help="BigQuery location the BigQuery side ran in")

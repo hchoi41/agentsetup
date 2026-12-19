@@ -424,6 +424,62 @@ dispatch.main("stop_check.py")
                 self.assertEqual(claim.read_bytes(), bad)
                 self.hook("gate", "Bash", expected=2, command="git status")
 
+    def test_only_direct_checker_for_this_plugin_and_run_can_mark_dispatch(self):
+        self.session("activate", self.a)
+        self.env["RUN"] = str(self.a)
+        call = f'python "{SESSION}" check --run-dir "{self.a}"'
+        other = self.home / "session.py"
+        other.write_text("raise SystemExit(0)\n", encoding="utf-8")
+        for fake in ("echo session.py check", "echo " + call, "true || " + call, call + " && echo ok",
+                     call + " --help", call + " --session-id host-B", call + f' --run-dir "{self.b}"',
+                     call.replace(str(self.a), str(self.b)), call.replace(str(SESSION), str(other)),
+                     call.replace(str(self.a), "$RUN"), call.replace("python ", "python -c "),
+                     call.replace("python ", "python -m "), call.replace("python ", "python -V ")):
+            with self.subTest(command=fake):
+                payload = dict(session_id="host-A", hook_event_name="PreToolUse", tool_name="Bash",
+                               tool_input={"command": fake})
+                p = subprocess.run([*PY, DISPATCH, "gate.py"], env=self.env, input=json.dumps(payload).encode(),
+                                   capture_output=True, timeout=10)
+                self.assertIn(p.returncode, (0, 2))
+                self.assertFalse(list((self.home / "sessions").glob("*.seen")))
+        self.session("check", self.a, expected=2)
+        for tool, prefix in (("Bash", '"$QT_PY" -I -X utf8 -B'), ("PowerShell", "& $env:QT_PY -I -B"),
+                             ("PowerShell", "py -3"), ("Bash", "python3")):
+            with self.subTest(tool=tool, launcher=prefix):
+                self.session("activate", self.a)
+                good = f'{prefix} "{SESSION}" check --session-id host-A --run-dir="{self.a}"'
+                self.hook("gate", tool, command=good)
+                self.assertFalse(list((self.home / "sessions").glob("*.checked")))
+                self.session("check", self.a)
+                self.assertEqual(len(list((self.home / "sessions").glob("*.checked"))), 1)
+
+    def test_late_pre_tool_hooks_refuse_a_changed_session_before_running_policy(self):
+        driver = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import dispatch
+real = dispatch.importlib.import_module
+def delayed(name):
+    policy = real(name)
+    dispatch.scope.deactivate("host-A")
+    dispatch.scope.activate("host-A", Path(sys.argv[2]))
+    policy.main = lambda: Path(sys.argv[3]).touch()
+    return policy
+dispatch.importlib.import_module = delayed
+dispatch.main(sys.argv[4])
+"""
+        for handler, tool in (("gate.py", "Bash"), ("edit_guard.py", "Edit")):
+            with self.subTest(handler=handler):
+                self.session("activate", self.a)
+                called = self.home / "policy-called"
+                event = dict(session_id="host-A", hook_event_name="PreToolUse", tool_name=tool,
+                             tool_input={"command": "git status", "file_path": str(self.a / "notes.md")})
+                self.execute(["-c", driver, DISPATCH.parent, self.b, called, handler], event, expected=2)
+                self.assertFalse(called.exists())
+                self.session("activate", self.b, sid="host-B", expected=2)
+                self.session("deactivate")
+
     def test_delayed_gate_cannot_write_a_receipt_after_reactivation(self):
         self.session("activate", self.a)
         driver = """
@@ -440,7 +496,7 @@ dispatch.main("gate.py")
         command = f'python "{SESSION}" check --run-dir "{self.a}"'
         event = dict(session_id="host-A", hook_event_name="PreToolUse", tool_name="Bash",
                      tool_input={"command": command})
-        self.execute(["-c", driver, DISPATCH.parent, self.a], event)
+        self.execute(["-c", driver, DISPATCH.parent, self.a], event, expected=2)
         self.assertFalse(list((self.home / "sessions").glob("*.seen")))
         self.session("check", self.a, expected=2)
         self.hook("gate", "Bash", command=command)
@@ -573,6 +629,105 @@ raise SystemExit(session.main())
                       command=patch + dest + "\n*** End Patch")
         self.session("deactivate")
 
+    def test_every_existing_run_cli_validates_its_parsed_directory(self):
+        # Discover the parsers independently. Only session.py owns activation itself.
+        import ast
+
+        direct = set()
+        shared = set()
+        for script in SESSION.parent.glob("*.py"):
+            tree = ast.parse(script.read_text(encoding="utf-8"))
+            for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+                if not isinstance(call.func, ast.Attribute) or not call.args:
+                    continue
+                option = call.args[0]
+                if call.func.attr == "base_parser":
+                    self.assertEqual(ast.literal_eval(option), script.name)
+                    shared.add(script.name)
+                elif (call.func.attr == "add_argument" and isinstance(option, ast.Constant)
+                      and option.value == "--run-dir" and script != SESSION):
+                    converters = [kw.value for kw in call.keywords if kw.arg == "type"]
+                    self.assertEqual(len(converters), 1, script.name)
+                    self.assertIsInstance(converters[0], ast.Attribute, script.name)
+                    self.assertEqual(converters[0].attr, "cli_run_dir", script.name)
+                    direct.add(script.name)
+        self.assertEqual(len(direct), 14)
+        self.assertEqual(len(shared), 14)
+        self.assertTrue({"decide.py", "close.py", "view.py", "secret_scan.py"} <= shared)
+        self.assertTrue({"split.py", "compat_suite.py", "reference_import.py"} <= direct)
+
+    def test_expanded_command_paths_use_the_owner_and_pin_the_directory(self):
+        self.session("activate", self.a)
+        self.session("activate", self.b, sid="host-B")
+        alias = self.run_alias("alias A", self.a)
+        third = self.run_folder("C")
+        probe = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from lib import runctx
+import argparse
+run, alias, other, unclaimed = map(Path, sys.argv[2:])
+for name in ("decide.py", "close.py", "view.py", "secret_scan.py"):
+    parser = runctx.base_parser(name, "synthetic command")
+    if name in ("view.py", "secret_scan.py"):
+        assert parser.parse_args(["--run-dir", str(other)]).run_dir == other
+    else:
+        assert parser.parse_args(["--run-dir", str(alias)]).run_dir == run
+assert runctx.cli_run_dir(str(alias)) == run
+for target in (other, unclaimed):
+    try:
+        runctx.cli_run_dir(str(target))
+    except argparse.ArgumentTypeError as exc:
+        assert "active run" in str(exc)
+    else:
+        raise AssertionError("destination outside this session accepted")
+"""
+        self.execute(["-c", probe, SESSION.parent, self.a, alias, self.b, third])
+        self.env.pop("CODEX_THREAD_ID")
+        state = SESSION.parent / "lib" / "state.py"
+        before = (self.b / "run_state.json").read_bytes()
+        self.execute([state, "--state", self.b / "run_state.json", "set", "--status", "in_progress"], expected=2)
+        self.assertEqual(before, (self.b / "run_state.json").read_bytes())
+        self.execute([state, "--state", third / "run_state.json", "set", "--status", "in_progress"])
+
+    def test_decision_destination_after_shell_expansion(self):
+        probe = subprocess.run([*PY, "-c", "from importlib.util import find_spec; "
+                                "raise SystemExit(find_spec('duckdb') is None)"], env=self.env, timeout=10)
+        if probe.returncode:
+            self.skipTest("Decision integration needs the Query Trail DuckDB environment")
+        third = self.run_folder("C")
+        for run in (self.a, self.b, third):
+            store_json(run / "gate_request.json", gate="G0b", phase="P0", reason="fixture")
+            path = run / "run_state.json"
+            store_json(path, **dict(read(path), phase_status="in_progress"))
+        self.session("activate", self.a)
+        self.session("activate", self.b, sid="host-B")
+        alias = self.run_alias("decision B", self.b)
+        self.env["RUN"] = str(self.a)
+
+        def decide(run, code):
+            self.execute([SESSION.parent / "decide.py", "--run-dir", run, "--gate", "G0b",
+                          "--outcome", "accept", "--reason", "fixture", "--by", "test",
+                          "--answer", "synthetic"], expected=code)
+
+        def snapshot():
+            return {p.relative_to(self.b): p.read_bytes() for p in self.b.rglob("*") if p.is_file()}
+
+        before = snapshot()
+        # The hook saw RUN=A. The shell passed B to the actual script.
+        decide(self.b, 2)
+        decide(alias, 2)
+        decide(self.a, 0)
+        self.assertTrue((self.a / "decisions.csv").is_file())
+        self.env.pop("CODEX_THREAD_ID")
+        decide(self.b, 2)
+        self.env["CLAUDE_SESSION_ID"] = "unrelated"
+        decide(alias, 2)
+        decide(third, 0)
+        self.assertEqual(before, snapshot())
+        self.assertTrue((third / "decisions.csv").is_file())
+
     def test_recording_uses_only_the_active_run_state(self):
         script = SESSION.parent / "lib" / "state.py"
         alias = self.run_alias("active alias", self.a)
@@ -636,7 +791,7 @@ raise SystemExit(session.main())
         self.session("activate", self.a, sid="host-B", expected=2)
         self.session("deactivate")
 
-    def test_checked_cli_rechecks_expanded_path_and_leaves_unbound_hosts_alone(self):
+    def test_checked_cli_requires_identity_when_a_home_is_active(self):
         # Each warehouse CLI invokes this shared check before reading configuration.
         # Test it with literal expanded arguments. No client is constructed.
         driver = """
@@ -666,8 +821,17 @@ except scope.ScopeError as exc:
                 guard(self.a)
                 self.assertIn("not the active run", guard(self.b, 2))
                 del self.env[marker]
-        self.env["CODEX_THREAD_ID"] = "host-C"
-        guard(self.b)
+        third = self.run_folder("C")
+        # Removing the host identity and switching the target together must not
+        # convert a checked warehouse command into a standalone invocation.
+        for identity in (None, "host-C", "bad id"):
+            if identity:
+                self.env["CODEX_THREAD_ID"] = identity
+            guard(self.b, 2)
+            guard(third, 2)
+        self.session("deactivate", sid="host-A")
+        self.session("deactivate", sid="host-B")
+        guard(third)
 
     def test_check_recovers_an_interrupted_confirmation(self):
         self.session("activate", self.a)

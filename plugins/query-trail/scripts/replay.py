@@ -161,7 +161,7 @@ def replay_step(run_dir: Path, step: Mapping[str, Any], plan_step: Mapping[str, 
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="replay.py", description="query-trail local replay (spec 5.5)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("--binding", default=None)
     a = ap.parse_args(argv)
 

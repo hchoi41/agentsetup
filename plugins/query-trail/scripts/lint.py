@@ -341,7 +341,7 @@ def lint_targets(run_dir: Path, targets: Sequence[str], dialect_name: str, froze
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lint.py", description="query-trail lint N1-N9 and alias lint (spec 2.2 P5)")
-    ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--run-dir", required=True, type=runctx.cli_run_dir)
     ap.add_argument("--targets", default="B,A,steps")
     a = ap.parse_args(argv)
 

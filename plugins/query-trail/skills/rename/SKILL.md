@@ -13,7 +13,7 @@ Commands use `QT_PY`, `PLUGIN`, `RUN` as the run skill defines them.
 ## 1. State check (first action)
 
 Continue inside the verified run after Max chooses to rename at P10.
-Run `session.py check --run-dir "$RUN"` as defined by the run skill, including its host session ID.
+Run `session.py check` by itself as defined by the run skill. Use the full, quoted absolute paths for the installed checker and its run directory, including the host session ID where required.
 If called separately or detached, leave the files alone. Resume at P10 via the explicit run
 skill and repeat activation and verification there. The rename command never attaches hooks.
 Use the run skill's question and pause procedure when an in-turn question tool is unavailable.
