@@ -36,16 +36,22 @@ def binding_path(session_id: str) -> Path:
     return hl.qt_home() / "sessions" / (session_key(session_id) + ".json")
 
 
-def lookup(session_id: str) -> dict | None:
-    path = binding_path(session_id)
+def binding_bytes(session_id: str) -> bytes | None:
+    """Capture one activation, even when its JSON needs recovery."""
     try:
-        raw = path.read_text(encoding="utf-8")
+        return binding_path(session_id).read_bytes()
     except FileNotFoundError:
         return None
-    except UnicodeError as exc:
-        raise ScopeError("Damaged session binding. Detach the session before resuming.") from exc
+
+
+def lookup(session_id: str, *, snapshot: bytes | None = None) -> dict | None:
+    path = binding_path(session_id)
+    if snapshot is None:
+        snapshot = binding_bytes(session_id)
+    if snapshot is None:
+        return None
     try:
-        record = json.loads(raw)
+        record = json.loads(snapshot.decode("utf-8"))
         if (record["session"] != path.stem or not Path(record["run_dir"]).is_absolute()
                 or not re.fullmatch("[a-f0-9]{32}", record["nonce"])):
             raise ValueError
@@ -197,10 +203,10 @@ def _activate(session_id: str, run_dir: Path) -> None:
         receipt(previous).unlink(missing_ok=True)
 
 
-def mark_seen(record: dict) -> None:
-    marker = receipt(record)
-    if not marker.exists():
-        marker.touch()
+def mark_seen(session_id: str, record: dict, *, expected: bytes) -> None:
+    with _change_lock():
+        if binding_bytes(session_id) == expected:
+            receipt(record).touch(exist_ok=True)
 
 
 def check(session_id: str, run_dir: Path) -> None:
@@ -211,11 +217,15 @@ def check(session_id: str, run_dir: Path) -> None:
         raise ScopeError("No PreToolUse dispatch observed since activation. Stop before using the warehouse.")
 
 
-def deactivate(session_id: str) -> None:
+def deactivate(session_id: str, *, expected: bytes | None = None) -> None:
     path = binding_path(session_id)
     if not path.parent.is_dir():
         return
     with _change_lock():
+        # Delayed Stop handlers may only release their original nonce and lease.
+        # Compare the entire snapshot so recovery also works with damaged JSON.
+        if expected is not None and binding_bytes(session_id) != expected:
+            return
         _release(path)
         for marker in path.parent.glob(path.stem + ".*.seen"):
             if re.fullmatch(r"[a-f0-9]{64}\.[a-f0-9]{32}\.seen", marker.name):

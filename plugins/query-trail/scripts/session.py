@@ -35,6 +35,8 @@ def hook_command(handler: str) -> str:
 
 def codex_flags() -> list[str]:
     """Build additive, process-local Codex config flags. Leave hook review to Codex."""
+    # Codex lists this process layer alongside existing hooks.json and config.toml
+    # entries. Copying those entries into our flags would run them twice.
     groups: dict[str, list[str]] = {}
     for event, matcher, handler, timeout in POLICY:
         cmd = json.dumps(hook_command(handler), ensure_ascii=False)

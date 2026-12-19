@@ -37,8 +37,12 @@ def main(handler: str) -> None:
         scope.session_key(sid)
     except scope.ScopeError:
         return
+    snapshot = None
     try:
-        record = scope.lookup(sid)
+        snapshot = scope.binding_bytes(sid)
+        if snapshot is None:
+            return
+        record = scope.lookup(sid, snapshot=snapshot)
         if not record:
             return
         run = Path(record["run_dir"])
@@ -47,20 +51,23 @@ def main(handler: str) -> None:
         if handler == "stop_check.py":
             # A permitted Stop also ends the binding. A blocked Stop keeps the gate intact.
             if payload.get("stop_hook_active") or not policy.reason(run):
-                scope.deactivate(sid)
+                scope.deactivate(sid, expected=snapshot)
                 return
         try:
             policy.main()
         except SystemExit as result:
             if result.code in (None, 0) and handler == "gate.py" and is_check(payload):
-                scope.mark_seen(record)
+                scope.mark_seen(sid, record, expected=snapshot)
             raise
     except Exception as exc:
         if handler == "stop_check.py":
-            try:
-                scope.deactivate(sid)
-            except OSError as error:
-                print(f"Could not detach Query Trail ({error}).", file=sys.stderr)
+            if snapshot is not None:
+                try:
+                    scope.deactivate(sid, expected=snapshot)
+                except (OSError, scope.ScopeError) as error:
+                    print(f"Could not detach Query Trail ({error}).", file=sys.stderr)
+            print(f"Query Trail Stop check failed ({exc}).", file=sys.stderr)
+            return
         message = (f"Query Trail check failed ({exc}). To detach, run session.py deactivate "
                    f"--session-id {sid} in a separate terminal with the same QT_HOME.")
         if EVENTS[handler] == "PreToolUse":

@@ -341,6 +341,83 @@ class ActivationTests(unittest.TestCase):
         self.assertFalse((self.home / "sessions").exists())
         self.assertFalse((self.home / "relative").exists())
 
+    def test_delayed_stop_preserves_a_new_activation_of_the_same_session(self):
+        # Rebind exactly between policy evaluation and cleanup, without timing sleeps.
+        driver = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import dispatch, stop_check
+target = Path(sys.argv[2])
+def rebind(run):
+    if target != run:
+        dispatch.scope.deactivate("host-A")
+    dispatch.scope.activate("host-A", target)
+    (target / "gate_request.json").write_text('{"gate":"G1"}', encoding="utf-8")
+    if sys.argv[3] == "error":
+        raise OSError("forced policy error")
+    return None
+stop_check.reason = rebind
+dispatch.main("stop_check.py")
+"""
+        event = json.dumps(dict(session_id="host-A", hook_event_name="Stop")).encode()
+        for target in (self.a, self.b):
+            for outcome in ("allowed", "error"):
+                with self.subTest(run=target.name, outcome=outcome):
+                    self.session("activate", self.a)
+                    proc = subprocess.run([*PY, "-c", driver, DISPATCH.parent, target, outcome],
+                                          cwd=self.home, env=self.env, input=event, timeout=20, capture_output=True)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    self.assertEqual(b"forced policy error" in proc.stderr, outcome == "error")
+                    self.assertIn("G1", self.hook("stop_check"))
+                    self.hook("gate", "Bash", expected=2, command="bq query 'SELECT 1'")
+                    self.session("deactivate")
+                    (target / "gate_request.json").unlink()
+
+    def test_stop_with_two_damaged_records_preserves_ownership(self):
+        self.session("activate", self.a)
+        binding, = (self.home / "sessions").glob("*.json")
+        marker = self.a.with_name(f".{self.a.name}.query-trail-owner")
+        lease = marker.read_bytes()
+        for bad in (b"{", b"\xff"):
+            with self.subTest(data=bad):
+                claim = binding.with_suffix(".claim")
+                binding.write_bytes(bad)
+                claim.write_bytes(bad)
+                event = dict(session_id="host-A", hook_event_name="Stop")
+                proc = subprocess.run([*PY, DISPATCH, "stop_check.py"], env=self.env, cwd=self.home,
+                                      input=json.dumps(event).encode(), capture_output=True, timeout=20)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertFalse(proc.stdout)
+                self.assertIn(b"Could not detach", proc.stderr)
+                self.assertNotIn(b"Traceback", proc.stderr)
+                self.assertEqual(marker.read_bytes(), lease)
+                self.assertEqual(binding.read_bytes(), bad)
+                self.assertEqual(claim.read_bytes(), bad)
+                self.hook("gate", "Bash", expected=2, command="git status")
+
+    def test_delayed_gate_cannot_write_a_receipt_after_reactivation(self):
+        self.session("activate", self.a)
+        driver = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import dispatch, gate
+def rebind():
+    dispatch.scope.activate("host-A", Path(sys.argv[2]))
+    raise SystemExit(0)
+gate.main = rebind
+dispatch.main("gate.py")
+"""
+        command = f'python "{SESSION}" check --run-dir "{self.a}"'
+        event = dict(session_id="host-A", hook_event_name="PreToolUse", tool_name="Bash",
+                     tool_input={"command": command})
+        self.execute(["-c", driver, DISPATCH.parent, self.a], event)
+        self.assertFalse(list((self.home / "sessions").glob("*.seen")))
+        self.session("check", self.a, expected=2)
+        self.hook("gate", "Bash", command=command)
+        self.session("check", self.a)
+
     def test_damaged_state_detaches_on_stop(self):
         self.session("activate", self.a)
         (self.a / "run_state.json").write_text("{", encoding="utf-8")
