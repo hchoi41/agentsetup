@@ -8,6 +8,11 @@ if not defined handler goto invalid
 if not exist "%~dp0%handler%" goto missing_script
 if not exist "%~dp0run_windows.py" goto missing_script
 
+rem Load the exact runner path in-process. File locks, syntax errors and missing
+rem imports must follow :failed without printing a raw Python traceback. SystemExit
+rem and the hook library's explicit exit paths do not invoke sys.excepthook.
+set "bootstrap=import os, sys; sys.excepthook = lambda *_: os._exit(3); import runpy; sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name='__main__')"
+
 rem Search PATH only. Probe with NUL so an incompatible Python cannot consume the event
 rem or turn its own option error (exit 2) into what looks like a policy refusal.
 for %%P in (python.exe) do set "runtime=%%~$PATH:P"
@@ -15,14 +20,14 @@ for %%P in (py.exe) do set "launcher=%%~$PATH:P"
 if not defined runtime goto try_launcher
 "%runtime%" -I -S -X utf8 -B -c "import sys; sys.exit(sys.version_info < (3, 11))" <nul >nul 2>&1
 if not "%ERRORLEVEL%"=="0" goto try_launcher
-"%runtime%" -I -X utf8 -B "%~dp0run_windows.py" "%handler%"
+"%runtime%" -I -X utf8 -B -c "%bootstrap%" "%~dp0run_windows.py" "%handler%"
 goto result
 
 :try_launcher
 if not defined launcher goto missing_runtime
 "%launcher%" -3 -I -S -X utf8 -B -c "import sys; sys.exit(sys.version_info < (3, 11))" <nul >nul 2>&1
 if not "%ERRORLEVEL%"=="0" goto missing_runtime
-"%launcher%" -3 -I -X utf8 -B "%~dp0run_windows.py" "%handler%"
+"%launcher%" -3 -I -X utf8 -B -c "%bootstrap%" "%~dp0run_windows.py" "%handler%"
 
 :result
 set "code=%ERRORLEVEL%"

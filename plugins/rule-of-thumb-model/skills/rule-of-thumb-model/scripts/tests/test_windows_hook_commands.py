@@ -31,7 +31,7 @@ def test_windows_commands_keep_the_original_handler_and_python_flags():
                 ("PostToolUse", "audit_on_write"), ("PostToolUseFailure", "audit_on_write"),
                 ("Stop", "finish_check")]
     launcher = (HOOKS / "run_windows.cmd").read_text(encoding="ascii")
-    assert '-I -X utf8 -B "%~dp0run_windows.py" "%handler%"' in launcher
+    assert '-I -X utf8 -B -c "%bootstrap%" "%~dp0run_windows.py" "%handler%"' in launcher
     names = []
     for event, handler in commands():
         match = re.fullmatch(
@@ -84,7 +84,9 @@ def test_batch_file_has_only_crlf_ends():
 
 
 @pytest.mark.skipif(os.name != "nt", reason="native Windows shell")
-@pytest.mark.parametrize("failure", ["no_runtime", "missing_handler", "missing_import", "syntax_error"])
+@pytest.mark.parametrize("failure", [
+    "no_runtime", "missing_handler", "missing_import", "syntax_error", "runner_syntax", "runner_import"
+])
 def test_startup_errors_only_warn_in_models(tmp_path, failure):
     # Use the real batch file in a private copy. The bare handler cannot import
     # _hooklib, which exits 3 before consuming the event on stdin.
@@ -92,6 +94,9 @@ def test_startup_errors_only_warn_in_models(tmp_path, failure):
     hooks.mkdir(parents=True)
     shutil.copyfile(HOOKS / "run_windows.cmd", hooks / "run_windows.cmd")
     shutil.copyfile(HOOKS / "run_windows.py", hooks / "run_windows.py")
+    if failure in ("runner_syntax", "runner_import"):
+        source = "if :\n" if failure == "runner_syntax" else "raise ImportError('no module')\n"
+        (hooks / "run_windows.py").write_text(source, encoding="ascii")
     if failure == "syntax_error":
         (hooks / "contract_gate.py").write_text("if :\n", encoding="ascii")
     elif failure != "missing_handler":
@@ -129,7 +134,7 @@ def test_startup_errors_only_warn_in_models(tmp_path, failure):
         if expected:
             assert len(run.stderr.splitlines()) == 1
             assert b"could not run" in run.stderr and b"let through" in run.stderr
-            if failure == "missing_import":
+            if failure in ("missing_import", "runner_syntax", "runner_import"):
                 assert b"Python exit 3" in run.stderr
         else:
             assert not run.stderr
