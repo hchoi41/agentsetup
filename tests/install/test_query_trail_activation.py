@@ -545,6 +545,25 @@ except scope.ScopeError as exc:
         self.env["CODEX_THREAD_ID"] = "host-C"
         guard(self.b)
 
+    def test_check_recovers_an_interrupted_confirmation(self):
+        self.session("activate", self.a)
+        check = f'python "{SESSION}" check --run-dir "{self.a}"'
+        probe = f'python "{SESSION.parent / "preflight.py"}" --run-dir "{self.a}"'
+        self.hook("gate", "Bash", command=check)
+        proof, = (self.home / "sessions").glob("*.seen")
+        checked = proof.with_suffix(".checked")
+        record = read(next((self.home / "sessions").glob("*.json")))
+        for damaged in (b"", b"partial", b"\xff", b"0" * 32):
+            with self.subTest(size=len(damaged)):
+                checked.write_bytes(damaged)
+                self.hook("gate", "Bash", expected=2, command=probe)
+                self.hook("gate", "Bash", command=check)
+                self.session("check", self.a)
+                self.assertEqual(checked.read_bytes(), record["nonce"].encode("ascii"))
+                self.hook("gate", "Bash", command=probe)
+        self.session("deactivate")
+        self.assertFalse(list((self.home / "sessions").iterdir()))
+
     def test_damaged_state_detaches_on_stop(self):
         self.session("activate", self.a)
         (self.a / "run_state.json").write_text("{", encoding="utf-8")

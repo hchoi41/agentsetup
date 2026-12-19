@@ -221,8 +221,15 @@ def check(session_id: str, run_dir: Path) -> None:
         if proof.is_symlink() or not proof.is_file():
             raise ScopeError("No PreToolUse dispatch observed since activation. Stop before using the warehouse.")
         checked = proof.with_suffix(".checked")
-        if not checked.exists():
-            _create(checked, record["nonce"])
+        if checked.is_symlink() or (checked.exists() and not checked.is_file()):
+            raise ScopeError("Unexpected confirmation path. Inspect session files and reactivate this run.")
+        if checked.exists():
+            if checked.read_bytes() == record["nonce"].encode("ascii"):
+                return
+            # A process may have stopped after creating the file. Only this
+            # activation's invalid confirmation can be replaced under the lock.
+            checked.unlink()
+        _create(checked, record["nonce"])
 
 
 def require_checked(session_id: str, record: dict, *, expected: bytes) -> None:
