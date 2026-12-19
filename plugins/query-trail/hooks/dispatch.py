@@ -82,10 +82,11 @@ def main(handler: str) -> None:
                 check_run_argument(command, run)
         policy = importlib.import_module(handler[:-3])
         if handler == "stop_check.py":
-            # A permitted Stop also ends the binding. A blocked Stop keeps the gate intact.
-            if payload.get("stop_hook_active") or not policy.reason(run):
+            # A gate may change while Stop runs. Use the same decision for the
+            # host response and this activation's lifetime.
+            if policy.allow_stop():
                 scope.deactivate(sid, expected=snapshot)
-                return
+            return
         try:
             policy.main()
         except SystemExit as result:

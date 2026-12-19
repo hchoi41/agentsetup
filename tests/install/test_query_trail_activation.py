@@ -341,6 +341,34 @@ class ActivationTests(unittest.TestCase):
         self.assertFalse((self.home / "sessions").exists())
         self.assertFalse((self.home / "relative").exists())
 
+    def test_stop_uses_one_gate_decision_for_reply_and_ownership(self):
+        # Complete the pending decision precisely after the first policy read.
+        # The host response and the surviving owner must agree, even in this gap.
+        driver = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import dispatch, stop_check
+original = stop_check.reason
+def complete_gate(run):
+    why = original(run)
+    if why:
+        (run / 'gate_request.json').unlink()
+    return why
+stop_check.reason = complete_gate
+dispatch.main('stop_check.py')
+"""
+        self.session("activate", self.a)
+        store_json(self.a / "gate_request.json", gate="G1")
+        event = dict(session_id="host-A", hook_event_name="Stop")
+        result = self.execute(["-c", driver, DISPATCH.parent], event)
+        self.assertTrue(result, "the pending gate was silently allowed after a second policy read")
+        self.assertEqual(json.loads(result)["decision"], "block")
+        self.assertIn("G1", json.loads(result)["reason"])
+        self.session("activate", self.a, sid="host-B", expected=2)
+        self.assertFalse(self.hook("stop_check"))
+        self.session("activate", self.a, sid="host-B")
+        self.session("deactivate", sid="host-B")
+
     def test_delayed_stop_preserves_a_new_activation_of_the_same_session(self):
         # Rebind exactly between policy evaluation and cleanup, without timing sleeps.
         driver = """
