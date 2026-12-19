@@ -93,13 +93,24 @@ Save his answer unchanged to `RUN/00_question.txt` (UTF-8, LF; never shortened, 
 
 ## Walk
 
-For each phase up to P11, one phase at a time: `state.py --state "$RUN/run_state.json" set --phase Pn --status in_progress`, read and follow the corresponding phase file (`query-trail:preflight` P0, `card` P1, `discover` P2, `pin` P3, `author` P4, `decompose` P5, `run-steps` P6, `reconcile` P7, `sample` P8, `logic` P9, Max's `/query-trail:rename` or a skip at P10, `report` P11), then `set --status done`. A re-work route (for example back to P5) is `set --phase P5`; the state becomes pending.
+For each phase up to P11, one phase at a time: `state.py --state "$RUN/run_state.json" set --phase Pn --status in_progress`, read and follow the corresponding phase file (`query-trail:preflight` P0, `card` P1, `discover` P2, `pin` P3, `author` P4, `decompose` P5, `run-steps` P6, `reconcile` P7, `sample` P8, `logic` P9, `rename` P10 with Max’s G5 decision, `report` P11), then `set --status done`. A re-work route (for example back to P5) is `set --phase P5`; the state becomes pending.
+
+**P10 stays in this verified run.** G5 has a single closing decision for the whole
+rename plan. Use `set --status waiting_gate` to ask Max whether to rename or skip.
+If he skips, record his exact answer once with outcome `skip`, restore
+`set --status in_progress`, then finish P10. If he chooses to rename, keep G5 open.
+After his reply, restore `set --status in_progress` before the P10 phase check.
+Read `PLUGIN/skills/rename/SKILL.md` and follow it here, one column at a time.
+Do not send Max to a separate command. Use the same wait and restore transitions
+for each answer. Before ending a turn, preserve the current question, attempt and
+explicit choices and follow the pause procedure above. On resumption, activate
+and check the same run before using a reply. Never infer a skip or an acceptance.
 
 **Editing `run_config.json`.** Between G0a and G1a Max may change `run_config.json` (level, author mode, `sample_n`, caps, reference and its provenance, `job_labels`, `pin`): he edits it, or you edit it on his explicit words in this session and say what changed. G1a hashes it (`card_freeze.py`, with the cards); after G1a the edit guard blocks any change, and a changed configuration is a new run. A caps change that answers a preflight refusal is followed by a preflight rerun, which records the new caps in its own attempt file.
 
 ## Gates
 
-A script that exits 3 writes `gate_request.json`; the per-phase gates are asked anyway. For each gate: `set --status waiting_gate`; ask Max with AskUserQuestion in this main session, one sentence plus the file to open; record his words with `decide.py --run-dir "$RUN" --gate Gn --outcome <outcome> --reason "<his words>" --by Max --answer "<his answer, verbatim>" [--check-id ID] [--input-file F] [--supersede]` (exit 2: read the reason on stderr, fix that, ask again); `set --status in_progress`; rerun the script that asked. `--answer` is AskUserQuestion's answer unchanged; `--reason` is the part of his words that gives the reason (the whole answer when he gave no separate reason).
+A script that exits 3 writes `gate_request.json`; the per-phase gates are asked anyway. For G5 follow the P10 sequence above. For the other gates: `set --status waiting_gate`; ask Max with AskUserQuestion in this main session, one sentence plus the file to open; record his words with `decide.py --run-dir "$RUN" --gate Gn --outcome <outcome> --reason "<his words>" --by Max --answer "<his answer, verbatim>" [--check-id ID] [--input-file F] [--supersede]` (exit 2: read the reason on stderr, fix that, ask again); `set --status in_progress`; rerun the script that asked. `--answer` is AskUserQuestion's answer unchanged; `--reason` is the part of his words that gives the reason (the whole answer when he gave no separate reason).
 
 What code enforces (and nothing more):
 - `decide.py` exits 2 and records nothing when the gate does not belong to the state's phase (spec v3 2.1 table, plus G8 at P0 and P4, G15 at P2, P7, P8 and P9, G4 at P9); when another gate's `gate_request.json` is open; when the gate is one a script opens at this phase (G6 at P1 and P11, G10 at P5, G13 at P2 and P3, G15 at P2, P6, P7, P8, P9) and no request is open; when a per-run gate (G0a, G0b, G1a, G2, G3, G1b, G11, G12, G5) already has a row this attempt for the same `--check-id` and `--supersede` is not given (the new row then records `supersedes=<row n>`); when `--answer` is empty; when an outcome word is not one of `decide.py` OUTCOMES; when a G0a flag value is outside its set.

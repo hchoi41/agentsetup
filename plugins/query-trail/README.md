@@ -26,7 +26,7 @@ The design spec is kept outside this plugin; its current version is v5 (earlier 
 | P7 Reconcile | `reconcile.py` | explains | G8, G15; G4 for reference differences only |
 | P8 Sample | `sample.py`, `trace.py`, `warehouse_jobs.py trace` | trace plan, sentences | G12, G8, G15 |
 | P9 Logic | `warehouse_jobs.py logic`, `logic_tests.py`, `reference_import.py` | proposes tests | G13, G8, G15, G4 |
-| P10 Rename | `rename_apply.py` | Max per column (`/query-trail:rename`) | G5 |
+| P10 Rename | `rename_apply.py` | Max decides each column inside the active run | G5 |
 | P11 Report | `report.py`, `secret_scan.py`, `view.py`, `close.py` (dry run) | quotes the verdict | G16, G6 |
 
 P7: a B vs chain(B) or A vs chain(B) FAIL is never accepted at G4; it routes to P5 (a new attempt) or stops with
@@ -89,6 +89,13 @@ From PowerShell, start a dedicated Codex session in the folder you want to work 
 
 The launcher adds checks only to that process and leaves existing hooks and approvals alone.
 Use `/hooks` to inspect the actual commands before relying on them. Review all five.
+Only one session can own a run at a time. Separate runs can proceed concurrently.
+A temporary `.<run folder>.query-trail-owner` file sits next to the run directory.
+An allowed Stop or explicit detachment releases ownership. After an interrupted
+session, use the original session ID and `QT_HOME` to detach before resuming.
+Do not delete a live owner's marker. At P10 the run asks Max about renaming and
+uses the rename procedure in place. A new skill invocation is unnecessary.
+
 The run skill binds one run to the visible host session and checks a fresh shell dispatch
 before preflight. Missing proof stops the run. That receipt verifies the shell guard only.
 It cannot verify separate hook approvals, warehouse permissions or the accuracy of a query.
@@ -478,7 +485,8 @@ code inside a script or edits made outside the host.
 ## Tests
 
 From the repository root, run `python -B tests/install/test_query_trail_activation.py`
-with Python 3.10 or later. It exercises idle and concurrent sessions, active refusals,
+with Python 3.10 or later. Use the Query Trail environment with DuckDB for the P10 integration case.
+It exercises idle and concurrent sessions, active refusals,
 receipt renewal, pause, damaged state, version mismatches and cleanup without credentials.
 
 The original project also has a separate test suite. From its folder run

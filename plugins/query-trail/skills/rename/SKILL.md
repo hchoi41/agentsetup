@@ -1,6 +1,6 @@
 ---
 name: rename
-description: "P10 column rename of query-trail, invoked by Max only as /query-trail:rename. One output column at a time, Accept, Keep or Skip-all with AskUserQuestion; writes renames.csv and runs rename_apply.py on copies with the lossless check."
+description: "/query-trail:rename is the P10 procedure inside a verified Query Trail run. Max decides on each column. Apply names only to copies and verify lossless results."
 disable-model-invocation: true
 ---
 
@@ -12,7 +12,13 @@ Commands use `QT_PY`, `PLUGIN`, `RUN` as the run skill defines them.
 
 ## 1. State check (first action)
 
-Only continue within a verified `run` at P10. If the session is detached, ask Max to resume the run first. This command never attaches hooks on its own.
+Continue inside the verified run after Max chooses to rename at P10.
+Run `session.py check --run-dir "$RUN"` as defined by the run skill, including its host session ID.
+If called separately or detached, leave the files alone. Resume at P10 via the explicit run
+skill and repeat activation and verification there. The rename command never attaches hooks.
+Use the run skill's question and pause procedure when an in-turn question tool is unavailable.
+After a verified answer, restore `state.py --state "$RUN/run_state.json" set --status in_progress`
+before the phase check below. A pending question stays at `waiting_gate` until Max answers.
 
 `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/lib/state.py" --state "$RUN/run_state.json" check --phase P10` — exit 2: tell Max the run is not at P10 and stop.
 
@@ -22,7 +28,9 @@ Read the deliverable columns from `manifest.json` (deliverable B) and, at levels
 
 ## 3. Ask, one column at a time
 
-For each column, AskUserQuestion with three options:
+Use `set --status waiting_gate` for each question. When Max answers, verify the session
+again if the turn ended, then restore `set --status in_progress`. Keep G5 open until
+the plan is complete. Ask Max to choose one option per column.
 
 - **Accept** `<original>` → `<proposed>`
 - **Keep** `<original>`
@@ -34,9 +42,13 @@ Max may type his own name instead of the proposal. Never ask about two columns i
 
 Write `renames.csv` through the lib writer (never by hand-editing CSV text): columns `step` (manifest step name, or `B` / `A` for a whole query's deliverable), `original`, `proposed`, `decision` (`rename` or `keep`), `accepted_by` (Max), `accepted_at` (UTC). Only rows with `decision = rename`, a different name and both stamps count.
 
-Record the gate: `decide.py --run-dir "$RUN" --gate G5 --outcome approve --reason "<n> renames, <m> kept" --by Max --answer "<Max's words, verbatim>"` (or `--outcome skip` for Skip all before any rename).
+After all choices are explicit, record the gate once with `decide.py --run-dir "$RUN" --gate G5 --outcome approve --reason "<n> renames, <m> kept" --by Max --answer "<Max's words, verbatim>"` (or `--outcome skip` for Skip all before any rename).
 
 ## 5. Apply
+
+Restore `set --status in_progress` before running the command. When returning from
+a pause, check the session and existing G5 decision first. Do not record a duplicate
+decision or change a name without an explicit answer.
 
 `"$QT_PY" -I -X utf8 -B "$PLUGIN/scripts/rename_apply.py" --run-dir "$RUN"`
 

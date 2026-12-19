@@ -15,11 +15,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from lib import session_scope as scope  # noqa: E402
 
-# The run skill's frontmatter has the same five handlers. The regression test checks parity.
+# The run skill has the same five handlers. Codex also names its native apply_patch tool.
 POLICY = (
     ("PreToolUse", "Bash|PowerShell", "gate.py", 20),
     ("PreToolUse", "mcp__.*", "gate.py", 20),
-    ("PreToolUse", "Write|Edit|MultiEdit|NotebookEdit", "edit_guard.py", 20),
+    ("PreToolUse", "Write|Edit|MultiEdit|NotebookEdit|apply_patch", "edit_guard.py", 20),
     ("PostToolUse", "Bash|PowerShell", "csv_check.py", 30),
     ("Stop", "", "stop_check.py", 20),
 )

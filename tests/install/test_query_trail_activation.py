@@ -184,6 +184,144 @@ class ActivationTests(unittest.TestCase):
         self.session("activate", self.a)
         self.assertIn("G1", self.hook("stop_check"))
 
+    def test_one_owner_even_when_activations_race(self):
+        # Independent processes contend for the same canonical run directory.
+        import concurrent.futures
+
+        def bind(i):
+            sid = f"session-{i}"
+            path = self.a if i % 2 else self.b / ".." / "A"
+            return subprocess.run([*PY, SESSION, "activate", "--run-dir", path, "--session-id", sid],
+                                  cwd=self.home, env=self.env, capture_output=True, timeout=20)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(bind, range(4)))
+        codes = [p.returncode for p in results]
+        self.assertEqual(sorted(codes), [0, 2, 2, 2], [p.stderr for p in results])
+        winner = f"session-{codes.index(0)}"
+        for proc in results:
+            if proc.returncode:
+                self.assertIn(b"owns this run", proc.stderr)
+        self.session("activate", self.b, "other")
+        self.session("deactivate", sid="loser")
+        self.session("activate", self.a, "third", 2)
+        self.hook("stop_check", sid=winner)
+        self.session("activate", self.a, "third")
+        self.session("deactivate", sid="third")
+        self.session("deactivate", sid="other")
+        self.assertFalse(list((self.home / "sessions").iterdir()))
+        self.assertEqual(set(self.a.parent.iterdir()), {self.a, self.b})
+
+    def test_distinct_homes_share_run_ownership(self):
+        self.session("activate", self.a)
+        original = self.env["QT_HOME"]
+        self.env["QT_HOME"] = str(self.home / "another-home")
+        self.session("activate", self.a, "host-B", 2)
+        self.session("deactivate", sid="host-B")
+        self.env["QT_HOME"] = original
+        self.hook("gate", "Bash", expected=2, command="bq query 'SELECT 1'")
+        self.session("deactivate")
+
+    def test_detach_corrupt_utf8_releases_only_its_own_run(self):
+        self.session("activate", self.a)
+        self.hook("gate", "Bash", command=f'python "{SESSION}" check --run-dir "{self.a}"')
+        self.session("check", self.a)
+        sessions = self.home / "sessions"
+        binding, = sessions.glob("*.json")
+        self.session("activate", self.b, "host-B")
+        binding.write_bytes(b"\xfe\xff")
+        self.hook("gate", "Bash", expected=2, command="git status")
+        self.session("deactivate")
+        self.assertFalse(binding.exists())
+        self.session("activate", self.a, "host-C")
+        self.session("activate", self.b, "host-D", 2)
+        for sid in ("host-B", "host-C"):
+            self.session("deactivate", sid=sid)
+        self.assertFalse(list(sessions.iterdir()))
+
+    def test_lost_ownership_neither_passes_nor_removes_other_claim(self):
+        self.session("activate", self.a)
+        marker, = self.a.parent.glob(".*.query-trail-owner")
+        marker.write_text("0" * 32, encoding="ascii")
+        self.hook("gate", "Bash", expected=2, command="git status")
+        self.session("check", self.a, expected=2)
+        self.session("deactivate")
+        self.assertEqual(marker.read_text(encoding="ascii"), "0" * 32)
+        self.session("activate", self.a, "host-B", 2)
+
+    def test_detach_with_damaged_recovery_record(self):
+        self.session("activate", self.a)
+        claim, = (self.home / "sessions").glob("*.claim")
+        claim.write_bytes(b"\xfe\xff")
+        self.session("deactivate")
+        self.session("activate", self.a, "host-B")
+        self.session("deactivate", sid="host-B")
+        self.assertFalse(list((self.home / "sessions").iterdir()))
+
+    def test_valid_but_wrong_lease_in_either_record(self):
+        for extension in ("*.json", "*.claim"):
+            with self.subTest(extension=extension):
+                self.session("activate", self.a)
+                item, = (self.home / "sessions").glob(extension)
+                record = read(item)
+                token = record["lease"]
+                record["lease"] = ("1" if token[0] == "0" else "0") + token[1:]
+                store_json(item, **record)
+                self.session("deactivate")
+                self.session("activate", self.a, "host-B")
+                self.session("deactivate", sid="host-B")
+
+    def test_repeated_stop_and_manual_detach_preserve_the_next_owner(self):
+        import concurrent.futures
+
+        self.session("activate", self.a)
+        def stop(_):
+            self.session("deactivate")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            results = [pool.submit(stop, i) for i in range(4)]
+            results[0].result()
+            self.session("activate", self.a, "host-B")
+            for result in results:
+                result.result()
+        self.hook("gate", "Bash", "host-B", 2, command="bq query 'SELECT 1'")
+        self.session("deactivate", sid="host-B")
+
+    def test_p10_resume_after_answer_reopens_work_before_phase_check(self):
+        # The session checks themselves are stdlib-only. The phase script loads DuckDB.
+        probe = subprocess.run([*PY, "-c", "from importlib.util import find_spec; "
+                               "raise SystemExit(find_spec('duckdb') is None)"], env=self.env, timeout=10)
+        if probe.returncode:
+            self.skipTest("P10 integration needs the Query Trail DuckDB environment")
+        state = PLUGIN / "scripts/lib/state.py"
+        path = self.a / "run_state.json"
+        store_json(path, **dict(read(path), phase="P10", phase_status="in_progress"))
+        self.session("activate", self.a)
+        self.execute([state, "--state", path, "set", "--status", "waiting_gate"])
+        self.session("deactivate")
+        self.session("activate", self.a)
+        self.hook("gate", "Bash", command=f'python "{SESSION}" check --run-dir "{self.a}"')
+        self.session("check", self.a)
+        self.execute([state, "--state", path, "check", "--phase", "P10"], expected=2)
+        self.execute([state, "--state", path, "set", "--status", "in_progress"])
+        self.execute([state, "--state", path, "check", "--phase", "P10"])
+        self.session("deactivate")
+
+    def test_patch_command_and_rename_stay_inside_the_run(self):
+        import re
+        src = (PLUGIN / "scripts/session.py").read_text(encoding="utf-8")
+        match = re.search(r'\("PreToolUse", "([^"]+)", "edit_guard\.py",', src)
+        self.assertIsNotNone(match)
+        self.assertRegex("apply_patch", match.group(1))
+        run = (PLUGIN / "skills/run/SKILL.md").read_text(encoding="utf-8")
+        # Claude matches its four edit tools. Codex additionally exposes apply_patch.
+        self.assertIn("matcher: " + match.group(1).removesuffix("|apply_patch") + "\n", run)
+        self.assertIn("skills/rename/SKILL.md", run)
+        self.assertNotIn("/query-trail:rename", run)
+        rename = (PLUGIN / "skills/rename/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("session.py check", rename)
+        self.assertIn("G5", rename)
+        self.assertIn("P10", rename)
+
     def test_bad_identifiers_missing_runs_and_damaged_state(self):
         for sid in ("", "../../other", "x" * 181, "host A"):
             self.session("activate", self.a, sid, 2)

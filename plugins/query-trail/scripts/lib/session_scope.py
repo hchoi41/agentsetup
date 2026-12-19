@@ -10,6 +10,7 @@ import json
 import re
 import sys
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hooks"))
@@ -35,32 +36,132 @@ def binding_path(session_id: str) -> Path:
     return hl.qt_home() / "sessions" / (session_key(session_id) + ".json")
 
 
-def lookup(session_id: str, *, validate_run: bool = True) -> dict | None:
+def lookup(session_id: str) -> dict | None:
     path = binding_path(session_id)
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
+    except UnicodeError as exc:
+        raise ScopeError("Damaged session binding. Detach the session before resuming.") from exc
     try:
         record = json.loads(raw)
         if (record["session"] != path.stem or not Path(record["run_dir"]).is_absolute()
                 or not re.fullmatch("[a-f0-9]{32}", record["nonce"])):
             raise ValueError
-        if not validate_run:
-            return record
+        owner = claim_path(Path(record["run_dir"]))
+        if (not re.fullmatch("[a-f0-9]{32}", record["lease"]) or owner.is_symlink()
+                or owner.read_text(encoding="ascii") != record["lease"]):
+            raise ValueError
         st = hl.run_state(Path(record["run_dir"]))
         if not st or st["run_id"] != record["run_id"]:
             raise ValueError
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError, OSError) as exc:
         raise ScopeError("Session binding or run state changed. Deactivate this session and resume explicitly.") from exc
     return record
 
 
+def claim_path(run: Path) -> Path:
+    """A sibling of the canonical run, shared even by different QT_HOMEs."""
+    return run.with_name(f".{run.name}.query-trail-owner")
+
+
+@contextmanager
+def _change_lock():
+    """Serialize short ownership changes in this home, never a query or a user decision."""
+    home = hl.qt_home()
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Closing the descriptor releases the OS lock even when a client terminates.
+    # Retain the same lock file so waiting clients cannot lock different inodes.
+    with (home / ".sessions.lock").open("a+b") as handle:
+        if sys.platform == "win32":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def _create(path: Path, text: str) -> None:
+    stream = path.open("x", encoding="utf-8", newline="\n")
+    try:
+        with stream:
+            stream.write(text)
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise
+
+
+def _acquire(binding: Path, run: Path) -> str:
+    """Reserve both the session and the run. Never replace another owner's claim."""
+    lease = uuid.uuid4().hex
+    recovery = binding.with_suffix(".claim")
+    marker = claim_path(run)
+    try:
+        _create(recovery, json.dumps({"run_dir": str(run), "lease": lease}))
+    except FileExistsError as exc:
+        raise ScopeError("Session already reserved. Detach that session before activating again.") from exc
+    try:
+        _create(marker, lease)
+    except OSError as exc:
+        recovery.unlink(missing_ok=True)
+        if isinstance(exc, FileExistsError):
+            raise ScopeError("Another session owns this run. Pause it before resuming here.") from exc
+        raise
+    return lease
+
+
+def _restore_owner(binding: Path) -> tuple[Path, str] | None:
+    damaged = False
+    valid_record = False
+    for item in (binding, binding.with_suffix(".claim")):
+        try:
+            info = json.loads(item.read_text(encoding="utf-8"))
+            run = Path(info["run_dir"])
+            if (not run.is_absolute() or not re.fullmatch("[a-f0-9]{32}", info["lease"])
+                    or (item == binding and info.get("session") != binding.stem)):
+                raise ValueError
+            marker = claim_path(run)
+            valid_record = True
+            # Even a well-formed token can be stale. Compare both independent
+            # copies to the marker instead of trusting the first parseable file.
+            if not marker.is_symlink() and marker.read_text(encoding="ascii") == info["lease"]:
+                return marker, info["lease"]
+        except FileNotFoundError:
+            continue
+        except (KeyError, TypeError, ValueError):
+            damaged = True
+    if damaged and not valid_record:
+        raise ScopeError("Cannot recover the session owner. Inspect both session files before resuming.")
+    return None
+
+
+def _release(binding: Path) -> None:
+    owner = _restore_owner(binding)
+    binding.unlink(missing_ok=True)
+    if owner:
+        marker, lease = owner
+        try:
+            # Never remove another session's marker after a moved or restored run.
+            if not marker.is_symlink() and marker.read_text(encoding="ascii") == lease:
+                marker.unlink()
+        except FileNotFoundError:
+            pass
+    binding.with_suffix(".claim").unlink(missing_ok=True)
+
+
 def receipt(record: dict) -> Path:
-    return hl.qt_home() / "sessions" / (record["nonce"] + ".seen")
+    return hl.qt_home() / "sessions" / (record["session"] + "." + record["nonce"] + ".seen")
 
 
 def activate(session_id: str, run_dir: Path) -> None:
+    with _change_lock():
+        _activate(session_id, run_dir)
+
+
+def _activate(session_id: str, run_dir: Path) -> None:
     run_dir = run_dir.resolve()
     st = hl.run_state(run_dir)
     if not st:
@@ -77,21 +178,23 @@ def activate(session_id: str, run_dir: Path) -> None:
     previous = lookup(session_id)
     if previous and Path(previous["run_dir"]) != run_dir:
         raise ScopeError("A different run is active in this session. Pause it before switching.")
-    record = dict(session=path.stem, run_dir=str(run_dir), run_id=st["run_id"], nonce=uuid.uuid4().hex)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if previous:
-        tmp = path.with_suffix("." + record["nonce"] + ".tmp")
-        try:
-            with tmp.open("x", encoding="utf-8", newline="\n") as stream:
-                stream.write(json.dumps(record) + "\n")
-            tmp.replace(path)
-        finally:
-            tmp.unlink(missing_ok=True)
-        receipt(previous).unlink(missing_ok=True)
-    else:
-        # Never silently replace another concurrently starting run.
-        with path.open("x", encoding="utf-8", newline="\n") as stream:
+    lease = previous["lease"] if previous else _acquire(path, run_dir)
+    record = dict(session=path.stem, run_dir=str(run_dir), run_id=st["run_id"],
+                  nonce=uuid.uuid4().hex, lease=lease)
+    tmp = path.with_suffix("." + record["nonce"] + ".tmp")
+    try:
+        with tmp.open("x", encoding="utf-8", newline="\n") as stream:
             stream.write(json.dumps(record) + "\n")
+        tmp.replace(path)
+    except OSError:
+        if not previous:
+            _release(path)
+        raise
+    finally:
+        tmp.unlink(missing_ok=True)
+    if previous:
+        receipt(previous).unlink(missing_ok=True)
 
 
 def mark_seen(record: dict) -> None:
@@ -110,10 +213,10 @@ def check(session_id: str, run_dir: Path) -> None:
 
 def deactivate(session_id: str) -> None:
     path = binding_path(session_id)
-    try:
-        record = lookup(session_id, validate_run=False)
-    except (ScopeError, OSError):
-        record = None  # A damaged or moved run must still be detachable.
-    path.unlink(missing_ok=True)
-    if record:
-        receipt(record).unlink(missing_ok=True)
+    if not path.parent.is_dir():
+        return
+    with _change_lock():
+        _release(path)
+        for marker in path.parent.glob(path.stem + ".*.seen"):
+            if re.fullmatch(r"[a-f0-9]{64}\.[a-f0-9]{32}\.seen", marker.name):
+                marker.unlink(missing_ok=True)
