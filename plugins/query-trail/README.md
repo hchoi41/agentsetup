@@ -91,6 +91,12 @@ The launcher adds checks only to that process and leaves existing hooks and appr
 Use `/hooks` to inspect the actual commands before relying on them. Review all five.
 Only one session can own a run at a time. Separate runs can proceed concurrently.
 A temporary `.<run folder>.query-trail-owner` file sits next to the run directory.
+A separate empty `.<run folder>.query-trail-lock` file stays beside it so
+different homes on the same filesystem coordinate short local writes and
+ownership changes. Leave this file in place. Its presence does not mean a
+session is active. The operating system releases the lock when the writer
+closes the file or exits. Syncing copies to different computers does not
+provide a shared file lock.
 An allowed Stop or explicit detachment releases ownership. After an interrupted
 session, use the original session ID and `QT_HOME` to detach before resuming.
 If activation stops between the reservation and the session file, tools in that

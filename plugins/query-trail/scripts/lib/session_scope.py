@@ -82,13 +82,12 @@ def claim_path(run: Path) -> Path:
 
 
 @contextmanager
-def _change_lock():
-    """Serialize ownership and short local writes. Never wait for input or a warehouse query here."""
-    home = hl.qt_home()
-    home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # Closing the descriptor releases the OS lock even when a client terminates.
-    # Retain the same lock file so waiting clients cannot lock different inodes.
-    with (home / ".sessions.lock").open("a+b") as handle:
+def _file_lock(path: Path):
+    # Retain the same file so new and waiting clients lock the same inode.
+    # Closing the descriptor releases the OS lock even if a client terminates.
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ScopeError("Expected a regular Query Trail lock file.")
+    with path.open("a+b") as handle:
         if sys.platform == "win32":
             import msvcrt
             handle.seek(0)
@@ -96,6 +95,26 @@ def _change_lock():
         else:
             import fcntl
             fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def _change_lock():
+    """Lock order is always home first, then at most one canonical run."""
+    home = hl.qt_home()
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with _file_lock(home / ".sessions.lock"):
+        yield
+
+
+@contextmanager
+def _run_lock(run: Path):
+    """Coordinate short local commits across homes. Never lock a warehouse query."""
+    if not run.name or not run.is_absolute() or run.resolve() != run:
+        raise ScopeError("Expected the original physical run folder.")
+    with _file_lock(run.with_name(f".{run.name}.query-trail-lock")):
+        if run.resolve() != run:
+            raise ScopeError("Run folder changed while waiting to write.")
         yield
 
 
@@ -143,7 +162,7 @@ def _restore_owner(binding: Path) -> tuple[Path, str] | None:
             # Even a well-formed token can be stale. Compare both independent
             # copies to the marker instead of trusting the first parseable file.
             if not marker.is_symlink() and marker.read_text(encoding="ascii") == info["lease"]:
-                return marker, info["lease"]
+                return run, info["lease"]
         except FileNotFoundError:
             continue
         except (KeyError, TypeError, ValueError):
@@ -153,18 +172,29 @@ def _restore_owner(binding: Path) -> tuple[Path, str] | None:
     return None
 
 
+def _drop_owner(binding: Path, run: Path, lease: str) -> None:
+    """Called with both locks held, including during activation rollback."""
+    marker = claim_path(run)
+    binding.unlink(missing_ok=True)
+    try:
+        # Recheck the lease under the shared lock before removing the marker.
+        if not marker.is_symlink() and marker.read_text(encoding="ascii") == lease:
+            marker.unlink()
+    except FileNotFoundError:
+        pass
+    binding.with_suffix(".claim").unlink(missing_ok=True)
+
+
 def _release(binding: Path) -> None:
     owner = _restore_owner(binding)
-    binding.unlink(missing_ok=True)
     if owner:
-        marker, lease = owner
-        try:
-            # Never remove another session's marker after a moved or restored run.
-            if not marker.is_symlink() and marker.read_text(encoding="ascii") == lease:
-                marker.unlink()
-        except FileNotFoundError:
-            pass
-    binding.with_suffix(".claim").unlink(missing_ok=True)
+        run, lease = owner
+        with _run_lock(run):
+            _drop_owner(binding, run, lease)
+    else:
+        # Only stale records in this home remain. Leave all run markers alone.
+        binding.unlink(missing_ok=True)
+        binding.with_suffix(".claim").unlink(missing_ok=True)
 
 
 def receipt(record: dict) -> Path:
@@ -173,11 +203,14 @@ def receipt(record: dict) -> Path:
 
 def activate(session_id: str, run_dir: Path) -> None:
     with _change_lock():
-        _activate(session_id, run_dir)
+        run_dir = run_dir.resolve()
+        if not run_dir.is_dir():
+            raise ScopeError("Run folder has no valid run state.")
+        with _run_lock(run_dir):
+            _activate(session_id, run_dir)
 
 
 def _activate(session_id: str, run_dir: Path) -> None:
-    run_dir = run_dir.resolve()
     st = hl.run_state(run_dir)
     if not st:
         raise ScopeError("Run folder has no valid run state.")
@@ -204,7 +237,7 @@ def _activate(session_id: str, run_dir: Path) -> None:
         tmp.replace(path)
     except OSError:
         if not previous:
-            _release(path)
+            _drop_owner(path, run_dir, lease)
         raise
     finally:
         tmp.unlink(missing_ok=True)
@@ -321,7 +354,7 @@ def command_run_path(path: Path) -> Path:
 @contextmanager
 def local_update(selection: Selection):
     """A delayed decision or close may only commit for its original activation."""
-    with _change_lock():
+    with _change_lock(), _run_lock(selection[0]):
         if command_selection(selection[0]) != selection:
             raise ScopeError("This run changed owners or was reactivated. Check the current request and retry.")
         yield
@@ -367,7 +400,21 @@ def state_update_path(path: Path) -> Path:
 def state_update(path: Path):
     """Keep the owner stable through the short local read, validation and write."""
     with _change_lock():
-        yield state_update_path(path)
+        # Locate the lock before checking ownership. A bound command must never
+        # probe an unrelated share or create a lock next to a mistyped target.
+        bound = next(_bound_hosts(), None)
+        if bound:
+            run = Path(bound[1]["run_dir"])
+        else:
+            run = path.parent.resolve()
+            path = run / path.name
+            if not run.is_dir():
+                raise ScopeError("Missing run folder.")
+        with _run_lock(run):
+            target = state_update_path(path)
+            if target.parent != run:
+                raise ScopeError("State destination changed while waiting to write.")
+            yield target
 
 
 def deactivate(session_id: str, *, expected: bytes | None = None) -> None:

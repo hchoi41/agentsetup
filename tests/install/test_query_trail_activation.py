@@ -210,7 +210,61 @@ class ActivationTests(unittest.TestCase):
         self.session("deactivate", sid="third")
         self.session("deactivate", sid="other")
         self.assertFalse(list((self.home / "sessions").iterdir()))
-        self.assertEqual(set(self.a.parent.iterdir()), {self.a, self.b})
+        locks = {run.with_name(f".{run.name}.query-trail-lock") for run in (self.a, self.b)}
+        self.assertEqual(set(self.a.parent.iterdir()), {self.a, self.b} | locks)
+        self.assertTrue(all(p.read_bytes() == b"" for p in locks))
+
+    def test_two_homes_coordinate_local_commits_on_the_same_run(self):
+        # Check the actual OS lock from another process, without a timed race.
+        alias = self.run_alias("shared run", self.a)
+        probe = """
+import os, subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from lib import session_scope as scope
+run, alias, other = map(Path, sys.argv[2:])
+lock = run.with_name(".A.query-trail-lock")
+child = '''
+import errno, sys
+with open(sys.argv[1], "a+b") as handle:
+    handle.seek(0)
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+            sys.exit(3)
+        raise
+'''
+def expect_lock(held):
+    assert lock.is_file(), lock
+    proc = subprocess.run([sys.executable, "-I", "-B", "-c", child, lock],
+                          env=dict(os.environ, QT_HOME=str(other)), timeout=10)
+    assert proc.returncode == (3 if held else 0), (held, proc.returncode)
+with scope.state_update(alias / "run_state.json") as target:
+    assert target == run / "run_state.json"
+    expect_lock(True)
+expect_lock(False)
+with scope.local_update(scope.command_selection(alias)):
+    expect_lock(True)
+activate, release = scope._activate, scope._drop_owner
+def check_activate(sid, path):
+    expect_lock(True)
+    return activate(sid, path)
+def check_release(binding, path, lease):
+    expect_lock(True)
+    return release(binding, path, lease)
+scope._activate, scope._drop_owner = check_activate, check_release
+os.environ["QT_HOME"] = str(other)
+scope.activate("host-B", run)
+scope.deactivate("host-B")
+expect_lock(False)
+"""
+        self.execute(["-c", probe, SESSION.parent, self.a.resolve(), alias, self.home / "second home"])
 
     def test_distinct_homes_share_run_ownership(self):
         self.session("activate", self.a)
