@@ -4,7 +4,7 @@ A Claude Code plugin for spreadsheet models in Excel and Google Sheets that sit 
 Power Query in Excel, Connected Sheets in Google Sheets). It holds one skill of the same name, eleven commands, four
 hooks and a library of model templates.
 
-Version 0.12.1.
+Version 0.12.2.
 
 On Windows, Codex calls the bundled `run_windows.cmd` launcher. Claude Code keeps its Bash commands.
 Codex checks the installed package before running a hook, even outside a model folder.
@@ -141,10 +141,11 @@ The hooks act only inside a model folder: a folder holding `rotm_model.json`, wh
   `%LOCALAPPDATA%/rule-of-thumb-model/excel.lock` unless `ROTM_EXCEL_LOCK` is set.
 - Claude Code uses Bash for hook commands. On Windows it uses Git Bash.
 - Codex on Windows uses the bundled `run_windows.cmd` launcher through `commandWindows`.
-  Install Python 3.11+ as `python.exe` or `py.exe -3` on PATH. The launcher reads the
-  event from stdin and passes the Python exit code back to PowerShell, including code 2
-  when a guard refuses a change. If Python cannot start, inspect the error and restore
-  Python before relying on the checks.
+  Install Python 3.11+ as `python.exe` or `py.exe -3` on PATH. The launcher checks the
+  interpreter version without consuming the event. Handler codes 0, 1 and 2 reach PowerShell
+  unchanged, including a refusal with code 2. If Python or a handler cannot load, the launcher
+  stays quiet outside a model. Inside a model it reports that the action was allowed without
+  a check. Restore Python or the plugin and verify that action again.
 
 ## Install
 

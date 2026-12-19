@@ -1,7 +1,8 @@
 """Tests of the v7 change of package P6 to the line ends of the published plugin (round 6 verdict, [J-5], with
 condition 2 of agreements/further_loop_seq2.json).
 
-- PLUGIN/.gitattributes holds the rule lines '* -text' and '*.sh text eol=lf', in this order (a later line wins
+- PLUGIN/.gitattributes keeps bytes by default. The .cmd rule accepts CRLF in whitespace checks.
+  The first two rules are '* -text' and '*.sh text eol=lf', in this order (a later line wins
   for .sh files). '* -text' keeps every file's bytes as committed: the plugin hashes and compares shipped files
   byte for byte (specifications against the hash in the manifest, landed snapshots, contracts), and 27 of its
   text files hold CR bytes, so a conversion either way would change them. '*.sh text eol=lf' writes the shell
@@ -43,7 +44,7 @@ def _rules(path: Path) -> list[str]:
 def test_gitattributes_keeps_every_file_as_committed_and_sh_files_with_lf() -> None:
     assert ATTRIBUTES.is_file()
     text = ATTRIBUTES.read_text(encoding="utf-8")
-    assert _rules(ATTRIBUTES) == ["* -text", "*.sh text eol=lf"]
+    assert _rules(ATTRIBUTES) == ["* -text", "*.sh text eol=lf", "*.cmd -text whitespace=cr-at-eol"]
     assert "*.sh text eol=lf" in text.splitlines()
     assert any(ln.startswith("#") for ln in text.splitlines()), "the comment line that says why"
 
