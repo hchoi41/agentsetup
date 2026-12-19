@@ -340,10 +340,12 @@ def _cli(argv: Sequence[str]) -> int:
             from lib import session_scope
 
             try:
-                path = session_scope.state_update_path(path)
-            except (OSError, session_scope.ScopeError) as exc:
+                with session_scope.state_update(path) as target:
+                    _set(target, a)
+            except session_scope.ScopeError as exc:
                 raise StateError(f"Query Trail session check failed ({exc}).") from exc
-            _set(path, a)
+            except OSError as exc:
+                raise StateError(f"Query Trail state update failed ({exc}).") from exc
     except RefusedError as exc:
         sys.stderr.write(f"REFUSED: {exc}\n")
         return int(exc.exit_code)

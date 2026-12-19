@@ -21,13 +21,7 @@ EVENTS = {"gate.py": "PreToolUse", "edit_guard.py": "PreToolUse",
 # independently and submits each script to this dispatcher, without executing SQL.
 CLIENT_SCRIPTS = r"(?:contract_check|pin_plan|preflight|run_steps|split|warehouse_jobs)"
 WAREHOUSE_CLI = re.compile(
-    rf"(?i)(?<![\w-]){CLIENT_SCRIPTS}\.py\b"
-    rf"|(?:^|\s)-m\s+[\x22']?(?:scripts\.)?{CLIENT_SCRIPTS}\b"
-)
-
-
-RUN_ARGUMENT = re.compile(
-    r"""(?:^|\s)--run-dir(?:=|\s+)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"';&|<>]+))(?=$|[\s;&|<>])"""
+    rf"(?i)(?:.*[\\/])?{CLIENT_SCRIPTS}\.py|-m (?:scripts\.)?{CLIENT_SCRIPTS}"
 )
 
 
@@ -54,13 +48,17 @@ def policy_input(payload: dict) -> dict:
     return {**payload, "tool_input": {**inputs, "command": checked}}
 
 
-def check_run_argument(command: str, run: Path) -> None:
-    """Check the destination even if the CLI was named via a variable or -m."""
-    matches = RUN_ARGUMENT.findall(command)
-    if (len(matches) != 1 or command.count("--run-dir") != 1
-            or len(WAREHOUSE_CLI.findall(command)) != 1):
+def check_run_argument(args: list[str], run: Path) -> None:
+    """Validate the one run argument belonging to this client invocation."""
+    values = []
+    for i, arg in enumerate(args):
+        if arg == "--run-dir":
+            values.append(args[i + 1] if i + 1 < len(args) else "")
+        elif arg.startswith("--run-dir="):
+            values.append(arg.partition("=")[2])
+    if len(values) != 1 or not values[0]:
         hl.deny("Use one warehouse script per tool call with one explicit --run-dir path.")
-    value = hl.run_argument(next(part for part in matches[0] if part))
+    value = hl.run_argument(values[0])
     if not Path(value).is_absolute() or not hl.same_run(Path(value), run):
         hl.deny("This is not the active run. Use the full path printed by run_init.py for --run-dir.")
 
@@ -148,15 +146,25 @@ def main(handler: str) -> None:
         if shell:
             payload = policy_input(payload)
         hl.bind_session(payload, run)
+        policy = importlib.import_module(handler[:-3])
         if shell:
             command = (payload.get("tool_input") or {}).get("command")
-            if isinstance(command, str) and WAREHOUSE_CLI.search(command):
-                try:
-                    scope.require_checked(sid, record, expected=snapshot)
-                except scope.ScopeError as exc:
-                    hl.deny(str(exc))
-                check_run_argument(command, run)
-        policy = importlib.import_module(handler[:-3])
+            if isinstance(command, str):
+                scripts = policy.script_calls(command, payload["tool_name"] == "Bash")
+                calls = [args for target, args in scripts if WAREHOUSE_CLI.fullmatch(target)]
+                if calls:
+                    # A recorded reason can *name* a client. Actually running
+                    # one alongside a state update is a separate operation.
+                    if any(re.search(r"(?i)(?:^|[\\/])state\.py$|^-m (?:scripts\.)?lib\.state$", target)
+                           and "set" in args for target, args in scripts):
+                        hl.deny("Record a state change separately from running a warehouse script.")
+                    if len(calls) != 1:
+                        hl.deny("Use one warehouse script per tool call.")
+                    try:
+                        scope.require_checked(sid, record, expected=snapshot)
+                    except scope.ScopeError as exc:
+                        hl.deny(str(exc))
+                    check_run_argument(calls[0], run)
         # Loading a policy can take time. Verify immediately before applying
         # it and again before allowing a tool. Never hold the lock during I/O.
         scope.verify_dispatch(sid, expected=snapshot)

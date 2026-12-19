@@ -344,6 +344,13 @@ def state_update_path(path: Path) -> Path:
     return path
 
 
+@contextmanager
+def state_update(path: Path):
+    """Keep the owner stable through the short local read, validation and write."""
+    with _change_lock():
+        yield state_update_path(path)
+
+
 def deactivate(session_id: str, *, expected: bytes | None = None) -> None:
     path = binding_path(session_id)
     if not path.parent.is_dir():

@@ -85,7 +85,7 @@ def _bq_sql(tokens: list[str]) -> tuple[bool, str | None]:
     return dry, (sql[0] if sql else None)
 
 
-def check_warehouse(cmd: str, allowlist: dict[str, Any], cwd: str | None) -> str | None:
+def check_warehouse(cmd: str, allowlist: dict[str, Any], cwd: str | None, posix: bool = True) -> str | None:
     """Reason to block a warehouse call that bypasses the scripts, or None."""
     if BQ_WRITE.search(cmd):
         return "bq write or job-control verb: the run is read-only and jobs go through the scripts (spec 0.2, 1.5)"
@@ -100,7 +100,7 @@ def check_warehouse(cmd: str, allowlist: dict[str, Any], cwd: str | None) -> str
             return "SQL fails the statement and function allow-list: " + "; ".join(probs)
     if PY_CLIENT.search(cmd):
         return "the Python BigQuery client driven from the command line bypasses the scripts (spec 1.5)"
-    for t in _tokens(cmd):
+    for t, _ in script_calls(cmd, posix):
         if t.lower().endswith(".py"):
             p = hl.resolve(t, cwd)
             if p.is_file() and not hl.inside(p, SCRIPTS):
@@ -112,9 +112,11 @@ def check_warehouse(cmd: str, allowlist: dict[str, Any], cwd: str | None) -> str
     return None
 
 
-def segments(cmd: str, posix: bool = True) -> list[tuple[list[str], list[str]]]:
+def segments(cmd: str, posix: bool = True, *, windows_paths: bool = False) -> list[tuple[list[str], list[str]]]:
     """(words, redirection targets) per command segment; shell operators split segments (shlex, quotes kept)."""
     lex = shlex.shlex(cmd, posix=posix, punctuation_chars=";&|<>")
+    if windows_paths:
+        lex.escape = ""  # PowerShell paths use literal backslashes, including unquoted paths.
     lex.whitespace_split = True
     lex.commenters = ""
     try:
@@ -285,6 +287,53 @@ def _nested(name: str, args: list[str]) -> tuple[str, bool] | None:
     return None
 
 
+def script_calls(cmd: str, posix: bool = True, depth: int = 0) -> list[tuple[str, list[str]]]:
+    """Return direct Python scripts or -m targets and only their own arguments.
+
+    A .py name in printed output, a search pattern, a redirection or a later
+    argument is data. CLI checks still validate the expanded path and session.
+    """
+    calls = []
+    # A printed single-quoted literal does not execute a substitution. Inspect
+    # visible commands in $(...) and Bash backticks even in double-quoted text.
+    if depth < 3 and ("$(" in cmd or (posix and "\x60" in cmd)):
+        pattern = r"'[^']*'|\$\(([^()]*)\)" + (r"|\x60([^\x60]*)\x60" if posix else "")
+        for match in re.finditer(pattern, cmd):
+            if match.lastindex:
+                calls.extend(script_calls(match[match.lastindex], posix, depth + 1))
+    for words, _ in segments(cmd.replace("\n", " ; "), windows_paths=not posix):
+        name, args = _command(words)
+        if name in {"uv", "poetry", "pipenv"} and args[:1] == ["run"]:
+            words = args[1:]
+            name, args = _command(words)
+        if not name:
+            continue
+        inner = _nested(name, args) if depth < 3 else None
+        if inner is not None:
+            calls.extend(script_calls(inner[0], inner[1], depth + 1))
+            continue
+        if name.endswith(".py"):
+            calls.append((words[-len(args) - 1], args))
+            continue
+        if not (name.startswith("$") or re.fullmatch(r"(?:py|pythonw?|pypy)[\d.]*", name)):
+            continue
+        while args:
+            arg, args = args[0], args[1:]
+            if arg == "-m":
+                if args:
+                    calls.append(("-m " + args[0], args[1:]))
+                break
+            if arg in ("-c", "-"):
+                break
+            if arg in ("-X", "-W", "--check-hash-based-pycs"):
+                args = args[1:]
+            elif not arg.startswith("-"):
+                if arg.lower().endswith(".py"):
+                    calls.append((arg, args))
+                break
+    return calls
+
+
 def write_targets(cmd: str, posix: bool = True, depth: int = 0) -> list[tuple[str, str]]:
     """(path as written, verb) for every file the command line writes, moves or removes."""
     out: list[tuple[str, str]] = []
@@ -354,19 +403,19 @@ def check_bash_writes(cmd: str, cwd: str | None, posix: bool = True) -> str | No
     return None
 
 
-def check_script_state(cmd: str, cwd: str | None) -> str | None:
+def check_script_state(cmd: str, cwd: str | None, posix: bool = True) -> str | None:
     """Reason to block a plugin script call without a valid run state, or None."""
-    toks = _tokens(cmd)
     active = hl.active_run()
-    for i, t in enumerate(toks):
+    for t, rest in script_calls(cmd, posix):
         if not t.lower().endswith(".py"):
             continue
         p = hl.resolve(t, cwd)
         name = p.name
-        rest = toks[i + 1:]
         # Check the visible state destination even when the plugin root is a
         # shell variable. The CLI checks the expanded destination again.
         if name == "state.py" and (hl.inside(p, SCRIPTS) or t.replace("\\", "/").endswith("/scripts/lib/state.py")):
+            if rest and rest[0].startswith("--state="):
+                rest = ["--state", rest[0].partition("=")[2], *rest[1:]]
             if len(rest) >= 3 and rest[0] == "--state" and rest[2] == "set":
                 if not hl.bound_state_argument(rest[1], cwd):
                     return "state.py: use the active run's absolute run_state.json path for --state"
@@ -417,8 +466,8 @@ def main() -> None:
         hl.allow()
     cwd = d.get("cwd")
     posix = tool != "PowerShell"
-    for check in (lambda: check_vendor(cmd), lambda: check_warehouse(cmd, allowlist, cwd),
-                  lambda: check_script_state(cmd, cwd), lambda: check_bash_writes(cmd, cwd, posix)):
+    for check in (lambda: check_vendor(cmd), lambda: check_warehouse(cmd, allowlist, cwd, posix),
+                  lambda: check_script_state(cmd, cwd, posix), lambda: check_bash_writes(cmd, cwd, posix)):
         why = check()
         if why:
             hl.deny(why)

@@ -624,6 +624,71 @@ raise SystemExit(session.main())
         self.session("deactivate")
         self.hook("gate", "Bash", command=probe)
 
+    def test_warehouse_script_names_are_data_until_invoked(self):
+        self.session("activate", self.a)
+        script = SESSION.parent / "preflight.py"
+        for verified in (False, True):
+            if verified:
+                self.hook("gate", "Bash", command=f'python "{SESSION}" check --run-dir "{self.a}"')
+                self.session("check", self.a)
+            for tool, display, search in [
+                ("Bash", r"printf '%s\n'", "rg -F 'preflight.py' README.md"),
+                ("PowerShell", "Write-Output", "Select-String -SimpleMatch 'preflight.py' -Path README.md"),
+            ]:
+                executable = 'python -I -X utf8' if tool == "Bash" else '& $env:QT_PY -I -B'
+                actual = f'{executable} "{script}" --run-dir "{self.a}"'
+                wrong = f'{executable} -m scripts.preflight --run-dir "{self.b}"'
+                with self.subTest(tool=tool, checked=verified):
+                    for data in [search, f"{display} 'preflight.py'", f'{display} "{script}"',
+                                 f"{display} 'python -m scripts.preflight --run-dir other'",
+                                 f"{display} '$(python preflight.py)'",
+                                 'python -c "print(\'preflight.py\')"']:
+                        self.hook("gate", tool, command=data)
+                    self.hook("gate", tool, expected=2, command=f'{display} "$(python preflight.py)"')
+                    self.hook("gate", tool, expected=2, command=search + "; " + wrong)
+                    self.hook("gate", tool, expected=2, command=search + "\n" + wrong)
+                    self.hook("gate", tool, expected=2, command=actual + "; " + actual)
+                    self.hook("gate", tool, command=f"{display} 'split.py'; {actual}", expected=0 if verified else 2)
+                    self.hook("gate", tool, command=f"{actual} | {display} 'run_steps.py'", expected=0 if verified else 2)
+        self.session("deactivate")
+
+    def test_state_validation_and_write_share_the_handoff_lock(self):
+        # Observe the actual CLI call order, without timing a concurrent process.
+        self.session("activate", self.a)
+        probe = """
+from contextlib import contextmanager
+import sys
+sys.path.insert(0, sys.argv[1])
+from lib import session_scope as scope, state
+events = []
+change, validate, update = scope._change_lock, scope.state_update_path, state._set
+@contextmanager
+def observed():
+    with change():
+        events.append('locked')
+        try:
+            yield
+        finally:
+            events.append('released')
+def check(path):
+    events.append('validate')
+    return validate(path)
+def write(path, args):
+    events.append('write')
+    return update(path, args)
+scope._change_lock, scope.state_update_path, state._set = observed, check, write
+rc = state._cli(['--state', sys.argv[2], 'set', '--status', 'in_progress'])
+assert rc == 0 and events == ['locked', 'validate', 'write', 'released'], (rc, events)
+"""
+        path = self.a / "run_state.json"
+        self.execute(["-c", probe, SESSION.parent, path])
+        self.assertEqual(read(path)["phase_status"], "in_progress")
+        self.session("deactivate")
+        self.session("activate", self.a, sid="host-B")
+        before = path.read_bytes()
+        self.execute([SESSION.parent / "lib" / "state.py", "--state", path, "set", "--blocked", "late"], expected=2)
+        self.assertEqual(path.read_bytes(), before)
+
     def test_checked_warehouse_command_must_target_its_own_run(self):
         self.session("activate", self.a)
         self.session("activate", self.b, sid="host-B")
@@ -807,6 +872,24 @@ for target in (other, unclaimed):
         self.assertEqual(read(self.a / "run_state.json")["blocked_reason"], reason)
         self.assertFalse(self.hook("stop_check"))
         self.session("activate", self.a, sid="host-B")
+
+    def test_recording_and_client_execution_are_separate_actions(self):
+        self.session("activate", self.a)
+        self.hook("gate", "Bash", command=f'python "{SESSION}" check --run-dir "{self.a}"')
+        self.session("check", self.a)
+        script = SESSION.parent / "lib" / "state.py"
+        log = f'python "{script}" --state "{self.a / "run_state.json"}" set --blocked'
+        client = f'python "{SESSION.parent / "preflight.py"}" --run-dir "{self.a}"'
+        for tool in ("Bash", "PowerShell"):
+            with self.subTest(tool=tool):
+                self.hook("gate", tool, command=client)
+                self.hook("gate", tool, command=f'{log} "preflight.py exit 2: no settings"')
+                self.hook("gate", tool, expected=2, command=f'{log} "preflight.py exit 2: x"; {client}')
+                self.hook("gate", tool, expected=2, command=f'{log} "preflight.py exit 2: $({client})"')
+                self.hook("gate", tool, expected=2, command=f'{client}; {log} "preflight.py exit 2: x"')
+                for folder, expected in [(self.a, 0), (self.b, 2)]:
+                    text = f'python "{script}" --state="{folder / "run_state.json"}" set --status in_progress'
+                    self.hook("gate", tool, command=text, expected=expected)
 
     def test_recording_a_literal_failure_is_not_a_warehouse_action(self):
         self.session("activate", self.a)
