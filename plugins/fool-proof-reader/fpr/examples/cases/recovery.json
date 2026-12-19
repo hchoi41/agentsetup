@@ -1,0 +1,105 @@
+{
+  "as_of": "2026-06-30",
+  "basis": {
+    "confirmed": true,
+    "omission_test": "The amount alone cannot prove the sign. Test the net base independently.",
+    "origin": "Illustrative control team",
+    "reference": "Review log Q2 · scope and proof routes",
+    "reviewer": "Fictional independent reviewer"
+  },
+  "checks": [
+    {
+      "challenge": "An accurate calculation may still be misstated in the report.",
+      "criterion": "Use billed sales less returns and the approved rate, round once to cents.",
+      "id": "amount",
+      "inputs": [
+        "close",
+        "billing"
+      ],
+      "kind": "number",
+      "metric": "Net rebate",
+      "question": "Does the reported rebate agree with the contractual amount?",
+      "report": "published",
+      "rule": "terms",
+      "unit": "USD"
+    },
+    {
+      "asserted": true,
+      "challenge": "Returns can offset the entire gross amount.",
+      "criterion": "At the specified positive rate the net rebate must be positive.",
+      "id": "positive",
+      "inputs": [
+        "close",
+        "control"
+      ],
+      "kind": "number",
+      "metric": "Positive net sales",
+      "question": "Are net sales positive?",
+      "rule": "terms",
+      "unit": "USD"
+    }
+  ],
+  "claim": "The reported rebate is correct and net sales are positive.",
+  "mode": "delegate",
+  "origin": "Illustrative partner reporting note",
+  "period_from": "2026-04-01",
+  "population": "Distributor North partner transactions and eligible members",
+  "purpose": "Rebate and positive net sales check only",
+  "schema": "review-2",
+  "scope": "Distributor North · internal rebate",
+  "sources": {
+    "billing": {
+      "cost": 3,
+      "kind": "ledger",
+      "locator": "Billed and returned sales with rate",
+      "origin": "Billing",
+      "standing": "primary"
+    },
+    "close": {
+      "cost": 4,
+      "kind": "ledger",
+      "locator": "Checked close extract for both tests",
+      "origin": "Consolidation",
+      "standing": "primary"
+    },
+    "control": {
+      "cost": 3,
+      "kind": "ledger",
+      "locator": "Net sales control with rate",
+      "origin": "Commercial team",
+      "standing": "primary"
+    },
+    "published": {
+      "cost": 1,
+      "coverage": {
+        "as_of": "2026-06-30",
+        "period_from": "2026-04-01",
+        "population": "Distributor North partner transactions and eligible members",
+        "purpose": "Rebate and positive net sales check only",
+        "scope": "Distributor North · internal rebate"
+      },
+      "file": "claim.csv",
+      "kind": "report",
+      "locator": "Partner note · amount table · Net rebate",
+      "origin": "Illustrative partner reporting note",
+      "sha256": "99cb4664415eb924a2aee0622776d611e12b13b328da1535f8409a7d5149483a",
+      "standing": "claim"
+    },
+    "terms": {
+      "cost": 1,
+      "coverage": {
+        "as_of": "2026-06-30",
+        "period_from": "2026-04-01",
+        "population": "Distributor North partner transactions and eligible members",
+        "purpose": "Rebate and positive net sales check only",
+        "scope": "Distributor North · internal rebate"
+      },
+      "file": "register.json",
+      "kind": "rule",
+      "locator": "2026 schedule · approved register",
+      "origin": "Independent register for partner terms",
+      "sha256": "bdd23a687e011f45381e17e2dd37ad527237d0cda74240f39ad48b993ceb774f",
+      "standing": "primary"
+    }
+  }
+}

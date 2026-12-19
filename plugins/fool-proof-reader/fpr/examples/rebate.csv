@@ -1,0 +1,4 @@
+id,amount,unit
+sales,120000,USD
+returns,20000,USD
+factor,0.02,1

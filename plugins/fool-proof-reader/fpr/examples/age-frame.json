@@ -1,0 +1,59 @@
+{
+  "a": "홍익",
+  "b": "영희",
+  "question": "Do 홍익 and 영희 share an age band? Can we tell who is older or place them on a second axis?",
+  "scope": "Age 30 belongs to the lower band. Only membership in the upper band is known for both people.",
+  "coverage": "Only the properties in the example are in scope. Exact ages and sex were not supplied.",
+  "metrics": [
+    {
+      "id": "AGE-1",
+      "groups": [
+        "Age",
+        "Classification"
+      ],
+      "metric": "Age band",
+      "kind": "text",
+      "unit": "band",
+      "definition": "Age ≤ 30 or age > 30. Exactly 30 belongs to the first band.",
+      "a": "> 30",
+      "b": "> 30",
+      "source_a": "User’s age comparison, 18 Dec 2026",
+      "source_b": "User’s age comparison, 18 Dec 2026",
+      "basis": "Aligned",
+      "note": "This comparison establishes shared band membership only."
+    },
+    {
+      "id": "AGE-2",
+      "groups": [
+        "Age",
+        "Measurement"
+      ],
+      "metric": "Exact age",
+      "kind": "number",
+      "unit": "years",
+      "definition": "Age in completed years at the same point in time.",
+      "a": null,
+      "b": null,
+      "source_a": "Only the age band was supplied.",
+      "source_b": "Only the age band was supplied.",
+      "basis": "Aligned",
+      "note": "Neither an age ranking nor a numerical gap follows from the band."
+    },
+    {
+      "id": "AXIS-2",
+      "groups": [
+        "Other criteria"
+      ],
+      "metric": "Sex",
+      "kind": "text",
+      "unit": "category",
+      "definition": "Use only a stated category if this axis matters to the question.",
+      "a": null,
+      "b": null,
+      "source_a": "The example proposes this axis without values.",
+      "source_b": "The example proposes this axis without values.",
+      "basis": "Aligned",
+      "note": "Leave the second axis unassigned. Names supply no evidence."
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "claim": {
+    "metric": "R1 net orders",
+    "reported": "121",
+    "unit": "USD"
+  },
+  "calculation": {
+    "source_sha256": "441b31638fc7be85cff7feab36ac150a456e5a90a63e6217424faee852e84b67",
+    "rule": "R1. Include A to D once and exclude the training order.",
+    "formula": {
+      "op": "sum",
+      "args": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ]
+    },
+    "crosscheck": {
+      "op": "sum",
+      "args": [
+        {
+          "op": "sum",
+          "args": [
+            "A",
+            "B",
+            "D"
+          ]
+        },
+        "C"
+      ]
+    },
+    "places": 2,
+    "rounding": "half_up",
+    "exclude": {
+      "E": "Training order excluded under demo rule R1"
+    }
+  }
+}

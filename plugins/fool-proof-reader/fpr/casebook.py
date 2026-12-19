@@ -1,0 +1,24 @@
+"""Fictional example case and plan digests bound to this release."""
+
+PINS = {
+  "@alternative": "a8546f7e858d72a4b27acead0a9eabdcf53e9390066c9aecfe12173e06851422",
+  "@cause": "0cbbeb35d2ec34ff67f19f3c94cc88168d87eea95630a33cdb92068a86c84ff9",
+  "@clean": "03c86c5ca40fca93e4e0dda9b9082974ab7cd39058ffe66002af7e38874e645f",
+  "@compared": "1dd7c2d97e0953f9a94f64b539bbed648c8236187308ae585052e4de96604b28",
+  "@conflict": "e61745443c4f9e9c1c17ce0beb2c94f70a95187300e175a8d4fa174865df28f0",
+  "@copies": "813c3c832e6d4714885ab35c17e34636b21975f15168c627d18e293d48eb1071",
+  "@counter": "41ecd7ac44164f5238cebc8ebe6ac6b47d462d3ebcf1a9e7856220221f392a77",
+  "@late": "f2be33c08bc6cb82e3a31ee2c1a150b88908d31a8e9a2ce04b2c2bd6cd4ddbc3",
+  "@limit": "ec568af22d1a66aeeeed35ae431bea7372346ef828014faa8721d98206579762",
+  "@narrow": "13c6f220f57bcd8ac9a44e4b2cdd0e4a568a7c4f8c2b83eec9c2f47f1d42663b",
+  "@partial": "71fb16000c38f426ae8e9ccd97b64d9c8b1117de2c4579e6df0c839876ea02bc",
+  "@policies": "b093dfc8c94a2505a35aee8c01a9707431f6311f41995cfff5d3eceb0c1fc615",
+  "@procedure": "c8e79c7a1f4cc5abdb5551c397ed977cfb218724623ea4e58a35dfdf65c4b1f5",
+  "@recovery": "921a3afc1ef4bc0306ef77d00770aa99f243a5818c7792f61827a58cd25847e1",
+  "@report": "c561bcd5c722fc7665907276cdd2c02155b077a8ee958a5ab64227ac0ebc227a",
+  "@two": "ec9030de6bc4c104e7871f8887f9b5b8f47feb6cc78c3b9d063100991b2786b6"
+}
+
+PRIOR_PINS = {
+  "@compared": "af22b6d4e544f6f46887b898c0f7e8ca3a9505ea556191484512b2dccf95ea17"
+}

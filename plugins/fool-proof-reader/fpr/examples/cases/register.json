@@ -1,0 +1,164 @@
+{
+  "rules": [
+    {
+      "authority": "Illustrative commercial policy office",
+      "constants": {
+        "factor": "0.02"
+      },
+      "definition": "Quarterly sales less returns, times the approved 2% rate. Round once to cents, ties away from zero.",
+      "exceptions": [],
+      "exclude": {},
+      "formula": {
+        "args": [
+          {
+            "args": [
+              "sales",
+              "returns"
+            ],
+            "op": "subtract"
+          },
+          "factor"
+        ],
+        "op": "multiply"
+      },
+      "from": "2026-01-01",
+      "id": "R2",
+      "metric": "Net rebate",
+      "origin": "Independent register for partner terms",
+      "population": "Distributor North partner transactions and eligible members",
+      "purposes": [
+        "Internal rebate calculation and delivery review only",
+        "Rebate and positive net sales check only"
+      ],
+      "reference": "Terms R2 section 4",
+      "scope": "Distributor North · internal rebate",
+      "status": "approved",
+      "test": {
+        "op": "reported",
+        "places": 2,
+        "rounding": "half_up"
+      },
+      "through": "2026-12-31",
+      "units": {
+        "factor": "1",
+        "returns": "USD",
+        "sales": "USD"
+      },
+      "version": "2"
+    },
+    {
+      "authority": "Illustrative commercial policy office",
+      "definition": "Every listed delivery must be received strictly before its cutoff on that UTC date. Either the carrier original or the depot archive is admissible.",
+      "exceptions": [],
+      "exclude": {},
+      "formula": {
+        "keys": [
+          "depot",
+          "local_id",
+          "revision",
+          "date"
+        ],
+        "op": "per_member"
+      },
+      "from": "2026-01-01",
+      "id": "S3",
+      "metric": "Delivery before cutoff",
+      "origin": "Independent register for partner terms",
+      "population": "Distributor North partner transactions and eligible members",
+      "purposes": [
+        "Internal rebate calculation and delivery review only"
+      ],
+      "reference": "Service S3 section 2",
+      "scope": "Distributor North · internal rebate",
+      "status": "approved",
+      "test": {
+        "op": "lt"
+      },
+      "through": "2026-12-31",
+      "units": {
+        "limit": "UTC_minute_of_day",
+        "value": "UTC_minute_of_day"
+      },
+      "version": "3"
+    },
+    {
+      "authority": "Illustrative commercial policy office",
+      "definition": "Every eligible package must be at or below its listed weight cap.",
+      "exceptions": [],
+      "exclude": {},
+      "formula": {
+        "keys": [
+          "depot",
+          "local_id",
+          "revision",
+          "date"
+        ],
+        "op": "per_member"
+      },
+      "from": "2026-01-01",
+      "id": "W5",
+      "metric": "Package cap",
+      "origin": "Independent register for partner terms",
+      "population": "Distributor North partner transactions and eligible members",
+      "purposes": [
+        "Internal rebate calculation and delivery review only"
+      ],
+      "reference": "Weight schedule W5 section 3",
+      "scope": "Distributor North · internal rebate",
+      "status": "approved",
+      "test": {
+        "op": "le"
+      },
+      "through": "2026-12-31",
+      "units": {
+        "limit": "kg",
+        "value": "kg"
+      },
+      "version": "4"
+    },
+    {
+      "authority": "Illustrative commercial policy office",
+      "constants": {
+        "factor": "0.02"
+      },
+      "definition": "At the fixed positive 2% rate, the unrounded rebate has the same sign as sales net of returns.",
+      "exceptions": [],
+      "exclude": {},
+      "formula": {
+        "args": [
+          {
+            "args": [
+              "sales",
+              "returns"
+            ],
+            "op": "subtract"
+          },
+          "factor"
+        ],
+        "op": "multiply"
+      },
+      "from": "2026-01-01",
+      "id": "N1",
+      "metric": "Positive net sales",
+      "origin": "Independent register for partner terms",
+      "population": "Distributor North partner transactions and eligible members",
+      "purposes": [
+        "Rebate and positive net sales check only"
+      ],
+      "reference": "Terms N1 section 7",
+      "scope": "Distributor North · internal rebate",
+      "status": "approved",
+      "test": {
+        "op": "gt",
+        "value": "0"
+      },
+      "through": "2026-12-31",
+      "units": {
+        "factor": "1",
+        "returns": "USD",
+        "sales": "USD"
+      },
+      "version": "1"
+    }
+  ]
+}

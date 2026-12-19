@@ -1,0 +1,5 @@
+id,amount,unit,label
+D,20,USD,Shipping
+A,100.00,USD,Hardware
+C,-20,USD,Return
+B,20,USD,Service

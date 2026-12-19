@@ -1,0 +1,6 @@
+id,amount,unit
+opening,120000,USD
+receipt_1,25000,USD
+receipt_2,35000,USD
+prior,1315,KRW/USD
+close,1375,KRW/USD

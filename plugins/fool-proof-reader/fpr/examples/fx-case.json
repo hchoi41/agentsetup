@@ -1,0 +1,13 @@
+{
+  "check": "fx",
+  "claim": "The month-end translation movement on the open receivable is +₩4,200,000.",
+  "origin": "Analyst memo",
+  "metric": "Translation movement",
+  "scope": "Open USD trade receivables",
+  "as_of": "2026-03-31",
+  "unit": "KRW",
+  "asserted": "4200000",
+  "source_ref": "Reconciled March open-item statement and closing rate card",
+  "source_sha256": "7ae94bb9ec01ec64b9bef6c0ed6a4f286ce55faa7482c6f4f4dd3ddd0e36c55f",
+  "period_from": "2026-03-01"
+}

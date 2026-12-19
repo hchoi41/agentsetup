@@ -1,0 +1,130 @@
+{
+  "as_of": "2026-06-30",
+  "basis": {
+    "confirmed": true,
+    "omission_test": "A correct amount alone could hide a late delivery. Check each assertion in the declared scope.",
+    "origin": "Illustrative control team",
+    "reference": "Review log Q2 · scope and proof routes",
+    "reviewer": "Fictional independent reviewer"
+  },
+  "checks": [
+    {
+      "challenge": "An accurate calculation may still be misstated in the report.",
+      "criterion": "Use billed sales less returns and the approved rate, round once to cents.",
+      "id": "amount",
+      "inputs": [
+        "sales"
+      ],
+      "kind": "number",
+      "metric": "Net rebate",
+      "question": "Does the reported rebate agree with the contractual amount?",
+      "report": "published",
+      "rule": "terms",
+      "unit": "USD"
+    },
+    {
+      "challenge": "A local number can identify multiple depots or revisions even when all totals reconcile.",
+      "criterion": "Match depot, local number, revision and UTC date. Arrival must precede the limit.",
+      "id": "service",
+      "inputs": [
+        "carrier"
+      ],
+      "kind": "every",
+      "metric": "Delivery before cutoff",
+      "question": "Did each eligible delivery meet its own cutoff?",
+      "roster": "roster",
+      "rule": "terms",
+      "unit": "UTC_minute_of_day"
+    }
+  ],
+  "claim": "The reported rebate is correct and every eligible delivery met the cutoff.",
+  "mode": "delegate",
+  "origin": "Illustrative partner reporting note",
+  "period_from": "2026-04-01",
+  "population": "Distributor North partner transactions and eligible members",
+  "purpose": "Internal rebate calculation and delivery review only",
+  "schema": "review-2",
+  "scope": "Distributor North · internal rebate",
+  "sources": {
+    "carrier": {
+      "cost": 1,
+      "coverage": {
+        "as_of": "2026-06-30",
+        "period_from": "2026-04-01",
+        "population": "Distributor North partner transactions and eligible members",
+        "purpose": "Internal rebate calculation and delivery review only",
+        "scope": "Distributor North · internal rebate"
+      },
+      "file": "switched.csv",
+      "kind": "events",
+      "locator": "Carrier export · UTC receipts",
+      "origin": "Carrier service",
+      "sha256": "0a403d83bfbd1d4b5dab4df85c2bd6bd3faefd8918b61bd4d53aaf8f6718f870",
+      "standing": "primary"
+    },
+    "published": {
+      "cost": 1,
+      "coverage": {
+        "as_of": "2026-06-30",
+        "period_from": "2026-04-01",
+        "population": "Distributor North partner transactions and eligible members",
+        "purpose": "Internal rebate calculation and delivery review only",
+        "scope": "Distributor North · internal rebate"
+      },
+      "file": "claim.csv",
+      "kind": "report",
+      "locator": "Partner note · amount table · Net rebate",
+      "origin": "Illustrative partner reporting note",
+      "sha256": "99cb4664415eb924a2aee0622776d611e12b13b328da1535f8409a7d5149483a",
+      "standing": "claim"
+    },
+    "roster": {
+      "cost": 1,
+      "coverage": {
+        "as_of": "2026-06-30",
+        "period_from": "2026-04-01",
+        "population": "Distributor North partner transactions and eligible members",
+        "purpose": "Internal rebate calculation and delivery review only",
+        "scope": "Distributor North · internal rebate"
+      },
+      "file": "roster.csv",
+      "kind": "roster",
+      "locator": "Certified Q2 roster · member deadlines",
+      "origin": "Eligibility office",
+      "sha256": "030c93462e1e045754b32930a7af9a575b6d5aa34570218d98686c20c81841fb",
+      "standing": "primary"
+    },
+    "sales": {
+      "cost": 1,
+      "coverage": {
+        "as_of": "2026-06-30",
+        "period_from": "2026-04-01",
+        "population": "Distributor North partner transactions and eligible members",
+        "purpose": "Internal rebate calculation and delivery review only",
+        "scope": "Distributor North · internal rebate"
+      },
+      "file": "ledger.csv",
+      "kind": "ledger",
+      "locator": "Quarterly net sales export · lines 2 to 4",
+      "origin": "Sales control",
+      "sha256": "7936f8c789fc092967d56c9ba29d63ef3ed3b59e397d17a5a6463252b2fedd45",
+      "standing": "primary"
+    },
+    "terms": {
+      "cost": 1,
+      "coverage": {
+        "as_of": "2026-06-30",
+        "period_from": "2026-04-01",
+        "population": "Distributor North partner transactions and eligible members",
+        "purpose": "Internal rebate calculation and delivery review only",
+        "scope": "Distributor North · internal rebate"
+      },
+      "file": "register.json",
+      "kind": "rule",
+      "locator": "2026 schedule · approved register",
+      "origin": "Independent register for partner terms",
+      "sha256": "bdd23a687e011f45381e17e2dd37ad527237d0cda74240f39ad48b993ceb774f",
+      "standing": "primary"
+    }
+  }
+}

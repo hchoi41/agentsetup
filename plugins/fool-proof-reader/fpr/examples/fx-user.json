@@ -1,0 +1,28 @@
+[
+  {
+    "id": "U1",
+    "text": "Check the rate change.",
+    "maps_to": "rates",
+    "criterion": "Current less prior closing KRW per USD, with matching periods and sign.",
+    "evidence": [
+      [
+        "treasury"
+      ]
+    ]
+  },
+  {
+    "id": "U2",
+    "text": "Check the two receipts against the bank.",
+    "maps_to": "principal",
+    "criterion": "Two receipts appeared on the planned dates.",
+    "evidence": [
+      [
+        "bank_advice"
+      ]
+    ]
+  },
+  {
+    "id": "U3",
+    "text": "Make sure the upload is in won."
+  }
+]
