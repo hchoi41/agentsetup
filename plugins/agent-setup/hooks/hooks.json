@@ -8,12 +8,14 @@
           {
             "type": "command",
             "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/scrub_launch.py\"",
-            "timeout": 5
+            "timeout": 5,
+            "commandWindows": "python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/scrub_launch.py\""
           },
           {
             "type": "command",
             "command": "PYTHONUTF8=1 python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/codex_sandbox.py\"",
-            "timeout": 5
+            "timeout": 5,
+            "commandWindows": "python -I -X utf8 -B \"${CLAUDE_PLUGIN_ROOT}/hooks/codex_sandbox.py\""
           }
         ]
       }

@@ -6,6 +6,9 @@ disable-model-invocation: true
 
 # Agent and CLI onboarding
 
+After a Windows Codex plugin update, use `/hooks` in the affected account to review
+the installed commands. Keep each account’s approval decisions separate.
+
 Start in the AI conversation the user is already using. Read the installed
 `00.ABOUT/AGENT_CLI_ONBOARDING.md` or the release's `START-HERE.md` (with only the plugin installed, neither is present: use the agentsetup repository's `START-HERE.md`). CLI installation
 is optional; the current chat app does not prove that its CLI exists.

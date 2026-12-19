@@ -75,6 +75,7 @@ def sandbox_warning(launches):
     return None
 
 
+# Windows and Bash run this check in isolated Python. Import the parser from this package.
 if __name__ == "__main__":
     try:
         import os

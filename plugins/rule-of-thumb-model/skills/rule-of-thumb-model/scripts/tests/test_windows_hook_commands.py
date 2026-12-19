@@ -1,0 +1,75 @@
+"""Regression checks for Windows Codex hook commands. No user installation is involved."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from lib import modelfolder
+
+HOOKS = Path(__file__).resolve().parents[4] / "hooks"
+pytestmark = pytest.mark.skipif(not (HOOKS / "hooks.json").is_file(), reason="skill without plugin")
+
+
+def commands():
+    data = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))
+    for event, groups in data["hooks"].items():
+        for group in groups:
+            for handler in group["hooks"]:
+                yield event, handler
+
+
+def test_windows_commands_keep_the_original_handler_and_python_flags():
+    expected = [("PreToolUse", "contract_gate"), ("PreToolUse", "raw_guard"),
+                ("PostToolUse", "audit_on_write"), ("PostToolUseFailure", "audit_on_write"),
+                ("Stop", "finish_check")]
+    launcher = (HOOKS / "run_windows.cmd").read_text(encoding="ascii")
+    assert '-I -X utf8 -B "%~dp0%handler%"' in launcher
+    names = []
+    for event, handler in commands():
+        match = re.fullmatch(
+            r'& "\$\{CLAUDE_PLUGIN_ROOT\}/hooks/run_windows\.cmd" ([a-z_]+)\.py; exit \$LASTEXITCODE',
+            handler["commandWindows"],
+        )
+        assert match
+        name = match.group(1)
+        assert '/hooks/' + name + '.py" || ' in handler["command"]
+        assert name + ".py" in launcher and (HOOKS / (name + ".py")).is_file()
+        names.append((event, name))
+    assert sorted(names) == sorted(expected)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows shell")
+@pytest.mark.parametrize("shell", ["powershell.exe", "pwsh.exe"])
+@pytest.mark.parametrize("tool,handler,blocked,reason", [
+    ("Bash", "contract_gate", "echo 'SELECT 1' > queries/orders.sql", "contract gate"),
+    ("Bash", "raw_guard", "cp new.csv raw/sales.csv", "raw-sheet guard"),
+    ("PowerShell", "contract_gate", "Set-Content -Path queries/orders.sql -Value 'SELECT 1'", "contract gate"),
+    ("PowerShell", "raw_guard", "Copy-Item new.csv raw/sales.csv", "raw-sheet guard"),
+])
+def test_powershell_preserves_refusals_and_allows_a_read(tmp_path, shell, tool, handler, blocked, reason):
+    exe = shutil.which(shell)
+    if not exe:
+        pytest.skip("shell unavailable")
+    model = tmp_path / "model with spaces"
+    modelfolder.init_model(model, name="hook_check")
+    selected, = [h["commandWindows"] for event, h in commands()
+                 if event == "PreToolUse" and handler + ".py" in h["commandWindows"]]
+    # Exercise the shipped command even on hosts without a native exit-code wrapper.
+    path = str(HOOKS.parent).replace('`', '``').replace('$', '`$')
+    cmd = selected.replace("${CLAUDE_PLUGIN_ROOT}", path)
+    for input_text, want in [("Get-Location", 0), (blocked, 2)]:
+        payload = {"cwd": str(model), "hook_event_name": "PreToolUse",
+                   "tool_name": tool, "tool_input": {"command": input_text}}
+        run = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", cmd],
+                             cwd=model, input=json.dumps(payload).encode(),
+                             capture_output=True, timeout=20)
+        assert run.returncode == want, run.stderr
+        assert reason.encode() in run.stderr if want else not (run.stderr or run.stdout)
+    assert not (model / "queries" / "orders.sql").exists()
+    assert not (model / "raw" / "sales.csv").exists()

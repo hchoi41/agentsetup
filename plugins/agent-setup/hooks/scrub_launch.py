@@ -192,6 +192,7 @@ def run_hook(check) -> None:
         }), flush=True)
 
 
+# Windows and Bash both pass the event on stdin. Keep stdout for the host response.
 if __name__ == "__main__":
     try:
         run_hook(scrub_warning)

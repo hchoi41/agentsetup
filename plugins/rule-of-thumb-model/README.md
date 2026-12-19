@@ -4,7 +4,14 @@ A Claude Code plugin for spreadsheet models in Excel and Google Sheets that sit 
 Power Query in Excel, Connected Sheets in Google Sheets). It holds one skill of the same name, eleven commands, four
 hooks and a library of model templates.
 
-Version 0.12.0, built 2026-12-10.
+Version 0.12.1.
+
+On Windows, Codex calls the bundled `run_windows.cmd` launcher. Claude Code keeps its Bash commands.
+Codex checks the installed package before running a hook, even outside a model folder.
+After changing versions, verify the installed files and review each affected entry in Settings > Hooks or
+in the Codex CLI with /hooks. Start a fresh session if the previous one still reports the old approval.
+A warning about changed plugin contents means that the affected check did not run. Do not rely on that
+check until it runs successfully. Keep model files, reports and other outputs outside the plugin directory.
 
 New in 0.12.0: in every style the check cells (the Result cells of checks and alerts) are light grey italics
 (767676, the lightest grey that meets WCAG AA at Arial 8 or 9); FAIL and ALERT still show in red through the number
@@ -132,7 +139,12 @@ The hooks act only inside a model folder: a folder holding `rotm_model.json`, wh
 - State: `%LOCALAPPDATA%/rule-of-thumb-model/` (`ROTM_STATE_DIR` moves it): hook session records (deleted after
   7 days), the Excel job log, `last_error.txt`, `hook_last_error.txt`. The Excel lock stays at
   `%LOCALAPPDATA%/rule-of-thumb-model/excel.lock` unless `ROTM_EXCEL_LOCK` is set.
-- Hook commands run through bash; Claude Code on Windows runs them with Git Bash.
+- Claude Code uses Bash for hook commands. On Windows it uses Git Bash.
+- Codex on Windows uses the bundled `run_windows.cmd` launcher through `commandWindows`.
+  Install Python 3.11+ as `python.exe` or `py.exe -3` on PATH. The launcher reads the
+  event from stdin and passes the Python exit code back to PowerShell, including code 2
+  when a guard refuses a change. If Python cannot start, inspect the error and restore
+  Python before relying on the checks.
 
 ## Install
 
@@ -140,7 +152,7 @@ Requirements:
 
 | Need | For | Tested |
 | --- | --- | --- |
-| Windows with Git Bash | the hooks | Windows 11 |
+| Windows with Git Bash | the Claude Code hooks | Windows 11 |
 | Python 3.11 or later on `PATH` as `python` | every command: each one starts Python with `-P`, an option added in Python 3.11 | Python 3.14 |
 | the Python package openpyxl | every command | openpyxl 3.1.5 |
 | the Python package pytest | `rotm.py selftest` and the tests in `scripts/tests/` only; without it `rotm.py selftest` prints one line that names the missing package and exits 3, with no traceback | pytest 9.1.1 |

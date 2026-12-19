@@ -1,0 +1,2 @@
+# Keep the plugin bytes stable across Windows and Unix checkouts. Codex includes them in hook approvals.
+* -text

@@ -105,6 +105,11 @@ Describe the final behavior for a reader who has not seen the working conversati
 
 ---
 
+For a Windows plugin release, test a fresh checkout and an upgrade from the previous
+release with `core.autocrlf=true`. Compare the installed bytes in both cases. A new
+`.gitattributes` file can leave unchanged files in an existing checkout with their old
+line endings, which can change Codex hook approvals.
+
 ## Direction B — DOWNLOAD ("get the latest agent setup here")
 
 Trigger: a new machine, a new folder, or a hub that has fallen behind.
