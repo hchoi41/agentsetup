@@ -100,8 +100,10 @@ The run skill binds one run to the visible host session and checks a fresh shell
 before preflight. A pre-tool receipt alone cannot authorize a warehouse script.
 The separate session check must succeed for this activation. In phase examples
 replace the RUN placeholder with the quoted absolute directory of that run.
-The hook checks the visible path and each warehouse CLI verifies the resolved
-path again when it can identify the bound session. Run one warehouse script per tool call. The receipt verifies the shell guard only.
+The hook resolves the supplied directory and compares it with the folder recorded
+at activation. A local symlink or Windows junction to that same run is accepted.
+Missing directories and aliases of another run are refused. Each warehouse CLI
+checks the resolved path again when it can identify the bound session. Run one warehouse script per tool call. The receipt verifies the shell guard only.
 It cannot verify separate hook approvals, warehouse permissions or the accuracy of a query.
 
 **Upgrading from 0.1.x.** Keep the old run folders. Finish a stamped run with its original

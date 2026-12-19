@@ -540,6 +540,34 @@ raise SystemExit(session.main())
                     self.hook("gate", tool, expected=code, command=f'{launcher} --run-dir "{variable}"')
                 del self.env["RUN"]
 
+    def test_warehouse_accepts_only_aliases_of_the_bound_run(self):
+        # A Windows directory junction works without Developer Mode.
+        alias = self.home / "run alias"
+        other = self.home / "other alias"
+        for folder, target in ((alias, self.a), (other, self.b)):
+            if os.name == "nt":
+                subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                     "New-Item -ItemType Junction -Path $env:QT_ALIAS -Target $env:QT_TARGET "
+                     "-ErrorAction Stop | Out-Null"],
+                    env=dict(self.env, QT_ALIAS=str(folder), QT_TARGET=str(target)),
+                    capture_output=True, check=True, timeout=20,
+                )
+            else:
+                folder.symlink_to(target, target_is_directory=True)
+            self.assertTrue(folder.samefile(target))
+        self.session("activate", alias)
+        self.hook("gate", "Bash", command=f'python "{SESSION}" check --run-dir "{alias}"')
+        self.session("check", alias)
+        for tool in ("Bash", "PowerShell"):
+            for target, code in ((self.a, 0), (alias, 0), (other, 2), (self.b, 2),
+                                 (self.home / "missing", 2)):
+                with self.subTest(tool=tool, target=target.name):
+                    command = f'python "{SESSION.parent / "run_steps.py"}" --run-dir "{target}"'
+                    self.hook("gate", tool, expected=code, command=command)
+        self.session("activate", self.a, sid="host-B", expected=2)
+        self.session("deactivate")
+
     def test_checked_cli_rechecks_expanded_path_and_leaves_unbound_hosts_alone(self):
         # Each warehouse CLI invokes this shared check before reading configuration.
         # Test it with literal expanded arguments. No client is constructed.

@@ -97,6 +97,21 @@ def run_argument(value: str) -> str:
     return value
 
 
+def same_run(candidate: Path, active: Path) -> bool:
+    """Match the folder captured at activation, including a local alias of it."""
+    if _bound is None:
+        # A legacy active_run.json may contain the original, unresolvable spelling.
+        return norm(candidate) == norm(active)
+    # Do not resolve an unrelated UNC share just to reject a command.
+    if candidate.drive.startswith("\\\\") and Path(candidate.anchor) != Path(active.anchor):
+        return False
+    try:
+        # Only resolve the argument. The captured path is already canonical.
+        return candidate.resolve(strict=True) == active
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def resolve(path: str, cwd: str | None) -> Path:
     """Absolute, normalised path of a tool path argument (relative paths against the payload cwd)."""
     p = Path(path)

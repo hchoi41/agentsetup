@@ -37,7 +37,7 @@ def check_run_argument(command: str, run: Path) -> None:
             or len(WAREHOUSE_CLI.findall(command)) != 1):
         hl.deny("Use one warehouse script per tool call with one explicit --run-dir path.")
     value = hl.run_argument(next(part for part in matches[0] if part))
-    if not Path(value).is_absolute() or hl.norm(Path(value)) != hl.norm(run):
+    if not Path(value).is_absolute() or not hl.same_run(Path(value), run):
         hl.deny("This is not the active run. Use the full path printed by run_init.py for --run-dir.")
 
 

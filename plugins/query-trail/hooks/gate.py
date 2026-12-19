@@ -378,11 +378,13 @@ def check_script_state(cmd: str, cwd: str | None) -> str | None:
                 run_dir = r.split("=", 1)[1]
         if run_dir is None:
             return f"{name} called without --run-dir: every script needs a valid run_state.json (spec 1.5)"
-        rd = hl.resolve(hl.run_argument(run_dir), cwd)
+        rd = Path(hl.run_argument(run_dir))
+        if not rd.is_absolute():
+            rd = Path(cwd or Path.cwd()) / rd
+        if active is not None and name not in ANY_RUN_OK and not hl.same_run(rd, active):
+            return f"{name}: {rd.name} is not the active run ({active.name}); resume it with /query-trail:run"
         if hl.run_state(rd) is None:
             return f"{name}: no valid run_state.json in {rd.name}; start or resume the run with /query-trail:run"
-        if active is not None and hl.norm(active) != hl.norm(rd) and name not in ANY_RUN_OK:
-            return f"{name}: {rd.name} is not the active run ({active.name}); resume it with /query-trail:run"
     return None
 
 

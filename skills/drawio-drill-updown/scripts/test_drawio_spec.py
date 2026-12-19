@@ -3304,6 +3304,44 @@ def test_an_accent_drops_stroke_keys_written_with_spaces(capsys):
 
 
 # --------------------------------------------------------------------------- A-aera-8: an empty sheet list
+def test_build_and_add_accept_windows_utf8_bom(tmp_path):
+    out = tmp_path / "example.drawio"
+    src = tmp_path / "input.json"
+    for command, spec, args in (
+        ("build", one_box_per_role(theme="bw"), ["-o", str(out)]),
+        ("add", second_sheet(), ["--into", str(out), "--position", "last"]),
+    ):
+        src.write_text(json.dumps(spec), encoding="utf-8-sig")
+        proc = subprocess.run([sys.executable, SCRIPT, command, str(src), *args],
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+    assert len(ds.read_file(str(out)).findall("diagram")) == 2
+
+
+@pytest.mark.parametrize("raw, expected", [
+    (None, "cannot read diagram spec"),
+    (b'{"sheets":', "cannot read diagram spec"),
+    (b"\xff", "cannot read diagram spec"),
+    (b"[]", "no sheets"),
+    (b'{"sheets":[null]}', "must be an object"),
+])
+def test_unreadable_spec_preserves_diagram_and_backup(tmp_path, raw, expected):
+    out = tmp_path / "example.drawio"
+    backup = tmp_path / "example.drawio.bak"
+    src = tmp_path / "input.json"
+    if raw is not None:
+        src.write_bytes(raw)
+    out.write_bytes(b"existing diagram")
+    backup.write_bytes(b"previous backup")
+    before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+    for cmd, opts in (("build", ["-o", str(out), "--force"]), ("add", ["--into", str(out)])):
+        proc = subprocess.run([sys.executable, SCRIPT, cmd, str(src), *opts],
+                              capture_output=True, text=True)
+        assert proc.returncode != 0 and expected in proc.stderr, proc.stderr
+        assert "Traceback" not in proc.stderr
+        assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
 def test_an_empty_sheet_list_stops_build_and_add_and_validate_reports_a_file_without_sheets(tmp_path):
     for theme in ("minimal", "bw", "colorful"):
         for spec in ({"sheets": []}, {}):
